@@ -60,7 +60,7 @@ ranked list of proposals. Make no edits until Jordan picks which ones to apply.
    | A Claude Code hook in `settings.json`, set up through the `update-config` skill | Agent behaviour that must happen every time ("before X, run Y", "block Z") |
    | `~/.claude/CLAUDE.md` or a repo `CLAUDE.md` | Short, always-relevant rules and navigation pointers. Keep additions sparse: every line loads into every session |
    | A memory file under `~/.claude/projects/<project>/memory/`, indexed in `MEMORY.md` | Facts about Jordan, his projects or his preferences that do not fit CLAUDE.md |
-   | A skill in `C:\Users\jorda\projects\claude-skills` | A repeatable procedure, or an edit to an existing skill. Develop in a worktree, since the main checkout is live |
+   | A skill in `C:\Users\jorda\projects\dotclaude` (core or profile folder) | A repeatable procedure, or an edit to an existing skill. Develop in a worktree, since the main checkout is live |
 
 5. **Present the proposals in order of severity.** For each: what went wrong (with a transcript
    reference), the proposed change, its home, and whether it is a check or a written rule.

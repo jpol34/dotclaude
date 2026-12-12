@@ -83,7 +83,8 @@ finding lands under one lens, not three at once:
 3. **Operability and rollback.** Observability for the new behaviour, the rollback path, what
    pages someone when this breaks. Ignore feature completeness.
 4. **Interface contract.** Compatibility with existing callers — signatures, return shapes, API
-   contracts. Ignore internal implementation style.
+   contracts. Every new value of a union or enum reaches every place that must cover all values.
+   Ignore internal implementation style.
 
 ## Before a finding becomes a BLOCKER
 
