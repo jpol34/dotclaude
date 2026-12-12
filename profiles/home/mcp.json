@@ -1,0 +1,107 @@
+{
+  "railway": {
+    "type": "stdio",
+    "command": "railway",
+    "args": [
+      "mcp"
+    ],
+    "env": {}
+  },
+  "github": {
+    "type": "http",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": {
+      "Authorization": "Bearer {{strongbox:mcp.github.token}}"
+    }
+  },
+  "windows-mcp": {
+    "type": "stdio",
+    "command": "uvx",
+    "args": [
+      "windows-mcp",
+      "serve"
+    ],
+    "env": {}
+  },
+  "godaddy": {
+    "type": "http",
+    "url": "https://api.godaddy.com/v1/domains/mcp"
+  },
+  "runpod": {
+    "type": "http",
+    "url": "https://mcp.getrunpod.io/"
+  },
+  "twilio": {
+    "command": "npx",
+    "args": [
+      "-y",
+      "@twilio-alpha/mcp",
+      "{{strongbox:mcp.twilio.credentials}}",
+      "--services",
+      "twilio_api_v2010,twilio_messaging_v1,twilio_voice_v1,twilio_trusthub_v1"
+    ]
+  },
+  "jordanbot": {
+    "type": "stdio",
+    "command": "node",
+    "args": [
+      "C:/Users/jorda/projects/jordanbot/mcp-server/dist/mcp-server/index.js"
+    ],
+    "env": {
+      "DATABASE_URL": "{{strongbox:mcp.jordanbot.database-url}}"
+    }
+  },
+  "cloudflare": {
+    "type": "http",
+    "url": "https://mcp.cloudflare.com/mcp"
+  },
+  "retellai-mcp-server": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "@abhaybabbar/retellai-mcp-server"
+    ],
+    "env": {
+      "RETELL_API_KEY": "{{strongbox:mcp.retellai.api-key}}"
+    }
+  },
+  "kraken": {
+    "type": "stdio",
+    "command": "wsl",
+    "args": [
+      "/home/jorda/.local/bin/kraken-mcp.sh"
+    ],
+    "env": {}
+  },
+  "google-vision": {
+    "type": "stdio",
+    "command": "uvx",
+    "args": [
+      "--from",
+      "mcp-server-google-vision",
+      "--with",
+      "mcp<2",
+      "mcp-google-vision"
+    ],
+    "env": {
+      "GOOGLE_API_KEY": "{{strongbox:mcp.google-vision.api-key}}"
+    }
+  },
+  "fal": {
+    "type": "http",
+    "url": "https://mcp.fal.ai/mcp",
+    "headers": {
+      "Authorization": "Bearer ${FAL_API_KEY}"
+    }
+  },
+  "gcloud": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "@google-cloud/gcloud-mcp"
+    ],
+    "env": {}
+  }
+}
