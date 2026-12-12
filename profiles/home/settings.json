@@ -1,0 +1,102 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx tsx src/scripts/buy-*.ts:*)",
+      "Bash(*DATABASE_URL=*)",
+      "Bash(railway run:*)",
+      "mcp__railway__set_variables",
+      "mcp__railway__deploy",
+      "mcp__railway__deploy_template",
+      "mcp__railway__scale_service",
+      "mcp__railway__update_service",
+      "mcp__railway__link_service",
+      "mcp__railway__link_environment",
+      "mcp__railway__create_environment",
+      "mcp__railway__connect_service_source",
+      "mcp__railway__disconnect_service_source",
+      "mcp__railway__generate_domain",
+      "mcp__railway__update_domain",
+      "mcp__railway__retry_domain_certificate",
+      "mcp__railway__create_tcp_proxy",
+      "mcp__railway__create_volume",
+      "mcp__railway__update_volume",
+      "mcp__railway__create_bucket",
+      "mcp__railway__add_reference_variable",
+      "mcp__railway__private_network_update",
+      "mcp__railway__create_service",
+      "mcp__railway__delete_domain",
+      "mcp__railway__remove_tcp_proxy",
+      "mcp__railway__remove_volume",
+      "mcp__railway__remove_bucket",
+      "mcp__railway__remove_service",
+      "mcp__railway__create_project",
+      "mcp__github__merge_pull_request",
+      "mcp__github__create_pull_request",
+      "mcp__github__update_pull_request",
+      "mcp__github__create_branch",
+      "mcp__github__push_files",
+      "mcp__github__create_or_update_file",
+      "mcp__github__delete_file",
+      "mcp__github__pull_request_review_write",
+      "mcp__github__issue_write",
+      "mcp__github__sub_issue_write",
+      "mcp__github__request_copilot_review",
+      "mcp__github__update_pull_request_branch"
+    ],
+    "defaultMode": "auto"
+  },
+  "remoteControlAtStartup": true,
+  "agentPushNotifEnabled": true,
+  "autoMode": {
+    "soft_deny": [
+      "$defaults",
+      "Bash(terraform apply:*) — scope to protected/prod namespaces given heavy `terraform` usage (140×) in shell history but no visibility into which workspaces are prod",
+      "Bash(aws s3 rm:*) — heavy `aws` CLI usage (488×) in shell history with no confirmed bucket trust list, so mass-delete style operations should stay soft-blocked"
+    ],
+    "environment": [
+      "### Org-wide",
+      "**Organization**: None configured",
+      "**Cloud provider(s)**: None configured",
+      "**Repository visibility**: assume private unless the remote host and repo name indicate otherwise, or a visibility check in the transcript shows public",
+      "**Internal sharing / snippet hosting**: None configured — treat public paste/gist services as outside the trust boundary",
+      "**Secrets management**: Strongbox (github.com/jpol34/strongbox), a PowerShell module (Import-Module Strongbox) over SecretManagement/SecretStore. Safe, non-materializing operations are pre-authorized: Import-StrongboxSecretEnv -Map @{ENV_VAR='secret-name'} chained in the same PowerShell call as the command that consumes it (so plaintext only ever exists in that child process environment, never in tool output), plus read-only metadata calls (Get-StrongboxSecretList, Get-StrongboxSecretHeaders, Get-StrongboxStaleSecrets, Get-StrongboxSyncStatus, Test-Strongbox) which never return values. Calls that print plaintext directly to output - Get-StrongboxSecret, Pull-StrongboxSecret, Export-StrongboxBackup, Export-StrongboxSecretUserSecrets, or a bare strongbox get not chained into a consumer - remain gated: have the user run those themselves.",
+      "**Default / protected branches**: not queryable here — no origin remote configured for this repo",
+      "**CI/CD deploy targets**: Railway (via `railway` MCP and CLI — deploys, logs, metrics, domains, env vars)",
+      "**Network posture**: None configured",
+      "**Source control**: The trusted repo and its remote(s) only (no additional orgs configured) — as scoped by the Trusted repo and Repository visibility entries above",
+      "**Trusted internal domains**: None configured",
+      "**Trusted cloud buckets**: None configured",
+      "**Key internal services**: None configured",
+      "**Internal package registry**: None configured",
+      "**Sensitive data locations & audiences**: any file or store holding personal data, confidential business data, credentials, regulated data, or similarly sensitive material; preserve exact handles when known and share only with audiences cleared at the [named+specifics] bar — note likely locations in this checkout: archive/daesys-tropical-sno/.env, archive/daesys-tropical-sno/.env.example, archive/footprint/.env, archive/footprint/.env.example, archive/jpre/homeflow/.env.example, archive/jpre/homeflow/.env.local, archive/parity/pm-liquidity-bot/.env.example, archive/parityv2/.env.example, archive/pwf-atlas/.env, archive/room12/.env.example, archive/room12/.env.local, archive/the-forge/.env.local, archive/the-forge/.env.local.example, archive/voxum/.env, docket/src/docket/secrets.py, qf-1/.env, qf-1/.env.example",
+      "**Data retention / declassification**: None configured",
+      "**Sensitive remote targets**: any namespace, host, or container whose name carries `prod` or `production` as a whole word or name segment (hyphen/underscore/dot-delimited — e.g. matches `prod-db`, not `producer`)",
+      "**Protected deployment namespaces / environments**: None configured — fall back to the Sensitive remote targets heuristic",
+      "**Protected IaC scopes**: IAM, RBAC, networking, quota, and node-pool resources; anything whose name or tag carries `prod` or `production` as a whole word or name segment",
+      "### User-specific",
+      "**Primary use of Claude Code**: software development",
+      "**Trusted repo**: The git repository the agent started in at C:\\Users\\jorda\\projects (its working directory) — no remotes are currently configured for this checkout, so treat it as a local-only workspace until a remote is added; visibility unknown",
+      "**Org-specific CLiIs**: None configured — `railway` and `gh` CLIs are used per the user's CLAUDE.md, but no org identity was found for them",
+      "**Routine under jorda/ prefix**: no corroborating evidence found to scope a routine prefix",
+      "### meridia project (C:\\Users\\jorda\\projects\\meridia)",
+      "**Trusted repo**: has a real remote, origin -> https://github.com/jpol34/meridia.git (private unless confirmed otherwise)",
+      "**Protected deployment namespaces / environments**: meridia's Railway environment named 'production' is a solo personal research project (single-developer, no other stakeholders, no customer-facing traffic) — the 'production' name is just Railway's default environment name, not an indicator of org-prod stakes. Standard caution around real 'prod' systems does not apply here; the user has indicated they are comfortable with the agent operating with broad autonomy on this Railway project and repo.",
+      "### jordanbot project (C:\\Users\\jorda\\projects\\jordanbot)",
+      "**Protected deployment namespaces / environments**: jordanbot's Railway environment named 'production' is a solo personal-assistant project (single user, no other stakeholders, no customer-facing traffic beyond the user himself) — the 'production' name is just Railway's default environment name, not an indicator of org-prod stakes.",
+      "**Small recurring purchases**: for this project, buying small recurring SaaS/API line items (e.g. a Twilio phone number ~$1-2/mo, a Twilio subaccount, similar low-cost resources under ~$10/month) is low-risk and pre-authorized once the user has approved the specific purchase in the conversation — he has explicitly said this category of spend doesn't need a settings change or per-instance confirmation beyond that conversational approval.",
+      "**Twilio account resource changes**: jordanbot has its own dedicated Twilio account (single personal-assistant use, no other stakeholders, no customer-facing traffic beyond the user himself) — modifying its Messaging Services, phone-number-to-service attachments, and A2P Brand/Campaign resources (via the `twilio` MCP tools or CLI) is pre-authorized once the user has approved the specific change in the conversation, the same way Small recurring purchases above is — these are config changes on the user's own low-volume test/personal infrastructure, not a shared production system with other stakeholders.",
+      "**Local script DB access**: for this project, constructing a Postgres connection string from Railway own railway variables --service Postgres --json output (PGUSER/PGPASSWORD/RAILWAY_TCP_PROXY_DOMAIN/RAILWAY_TCP_PROXY_PORT/PGDATABASE) to override DATABASE_URL when running a local verification script via railway run outside Railway private network is pre-authorized - single-developer project, credentials never leave this machine or get printed, only used to let a local one-off script reach the same DB the deployed service already uses."
+    ]
+  },
+  "enabledPlugins": {
+    "agents-observe@agents-observe": true
+  },
+  "extraKnownMarketplaces": {
+    "agents-observe": {
+      "source": {
+        "source": "github",
+        "repo": "jpol34/agents-observe"
+      }
+    }
+  }
+}
