@@ -1,0 +1,3 @@
+*.local.*
+dotclaude-local/
+.env*
