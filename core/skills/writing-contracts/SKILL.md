@@ -37,6 +37,17 @@ to what "same as X" actually requires.
 types file), the file map says so. Either order those tasks one after another or assign each task
 the entries it adds. Parallel builders editing an unclaimed shared file collide in merge conflicts.
 
+## Interfaces section
+
+Give the plan one `## Interfaces` section. It declares each signature, type, table and job key that
+more than one task uses, exactly once, with its full signature and its owning task in parentheses,
+e.g. `` - `compileFilters(rules: Rule[]): { specs: Spec[]; skipped: Rule[] }` (T3.6) ``. Tasks
+refer to these by name and never restate or extend a shared signature in prose. An amendment that
+changes one edits this entry, so every consumer sees one version. Run
+`py -I scripts/contract_lint.py <plan>` (in this skill's folder) after writing and after each
+amendment. It flags a function declared with two different signatures, and a task that uses an
+interface before its owning task in `## Execution order`.
+
 ## Tasks are contracts, not code
 
 Each task states, in place of a function body:
@@ -144,12 +155,17 @@ exception. Halt and wait for the user's approval only when an amendment changes 
 approved — a signature, an invariant, an acceptance criterion. Clarifying, splitting, or reordering
 unapproved steps does not halt; it is recorded and the plan continues.
 
+For more than a couple of edits to a long plan, write them as a JSON list of `{"old", "new"}` pairs
+and run `py -I scripts/apply_edits.py <plan> <edits.json>`. Each `old` must match exactly once, and
+one failed edit leaves the plan unchanged.
+
 ## Check before handoff
 
 Check the saved document against this list and fix every miss before showing it to the user. This is
 the author's own check for completeness. It does not replace an independent review.
 
 - Every type, function and file a task names is defined in the document or exists in the codebase.
+- `contract_lint.py` reports no interface drift.
 - Every task that changes code has **Files**, **Interface**, **Error cases** and checkable criteria.
 - The file map covers everything the tasks create, including project setup, copied third-party
   code, and tests that enforce a contract across files.
