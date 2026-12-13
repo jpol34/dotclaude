@@ -34,7 +34,7 @@ function Get-CliPlan {
     param($Repo, $Profile, $ClaudeHome, $ClaudeJsonPath, $LocalDir, $Manifest, $Version, $Resolver)
     $requirements = Get-Content -Raw -LiteralPath (Join-Path $Repo 'requirements.json') | ConvertFrom-Json -AsHashtable
     $desiredSettings = Get-DesiredSettings -Repo $Repo -Profile $Profile
-    $mcpParams = @{ Repo = $Repo; Profile = $Profile; ClaudeJsonPath = $ClaudeJsonPath; Manifest = $Manifest }
+    $mcpParams = @{ Repo = $Repo; Profile = $Profile; ClaudeJsonPath = $ClaudeJsonPath; Manifest = $Manifest; Version = $Version; Requirements = $requirements }
     if ($Resolver) { $mcpParams.Resolver = $Resolver }
 
     $files = @(Get-FilesPlan -Repo $Repo -Profile $Profile -ClaudeHome $ClaudeHome -Manifest $Manifest -Version $Version -Requirements $requirements)
@@ -60,7 +60,10 @@ function Get-CliRepoAction {
             if ($DesiredKeys.Contains([string]$Item.Id)) { return 'update' }
             return 'remove'
         }
-        'mcp' { if ($Item.Source) { return 'update' } else { return 'remove' } }
+        'mcp' {
+            if ($Item.Detail -like 'needs *') { return 'remove-version' }
+            if ($Item.Source) { return 'update' } else { return 'remove' }
+        }
         { $_ -in 'agent', 'command', 'hook' } { if ($Item.SourcePath) { return 'update' } else { return 'remove' } }
         default { 'update' }
     }
@@ -87,7 +90,7 @@ function Invoke-CliInit {
         $hooksDir = if ([IO.Path]::IsPathRooted($hooksRel)) { $hooksRel } else { Join-Path $Repo $hooksRel }
         if (-not (Test-Path -LiteralPath $hooksDir)) { New-Item -ItemType Directory -Path $hooksDir -Force | Out-Null }
         $hookPath = Join-Path $hooksDir 'pre-push'
-        [IO.File]::WriteAllText($hookPath, (Get-PrePushHookText -Repo $Repo), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($hookPath, (Get-PrePushHookText), [Text.UTF8Encoding]::new($false))
         if (-not $IsWindows) { & chmod +x $hookPath }
         Write-CliLine "Installed the pre-push scrub hook at $hookPath."
     }
@@ -106,10 +109,17 @@ function Invoke-CliFirstRun {
     0
 }
 
+# Scans the clone or worktree being worked in (the pre-push hook runs in the pushing worktree);
+# config supplies only the profile, and its repo is the fallback outside any git checkout.
 function Invoke-CliScrub {
-    param($Repo, $LocalDir, $Profile, $Range, [bool]$Staged, $Message)
+    param($Repo, [bool]$RepoGiven, $LocalDir, $Profile, $Range, [bool]$Staged, $Message)
     $config = Read-CliConfig -LocalDir $LocalDir
-    if ($config) { $Profile = $config.profile; $Repo = $config.repo }
+    if ($config) { $Profile = $config.profile }
+    if (-not $RepoGiven) {
+        $top = & git -C (Get-Location).ProviderPath rev-parse --show-toplevel 2>$null
+        if ($LASTEXITCODE -eq 0 -and $top) { $Repo = [string]@($top)[0] }
+        elseif ($config) { $Repo = $config.repo }
+    }
     if (-not $Profile) { Write-CliLine 'No config.json found and no -Profile given; run first-run, then init, or pass -Profile.'; return 3 }
     $params = @{ Repo = $Repo; LocalDir = $LocalDir; Profile = $Profile }
     if ($Staged) { $params.Staged = $true; if ($Message) { $params.Message = $Message } }
@@ -224,7 +234,7 @@ function Invoke-Dotclaude {
         switch ($Verb) {
             'first-run' { return Invoke-CliFirstRun -ClaudeHome $ClaudeHome -Json $Json.IsPresent }
             'init' { return Invoke-CliInit -Repo $Repo -LocalDir $LocalDir -Profile $Profile -SkipHook $SkipHook.IsPresent }
-            'scrub' { return Invoke-CliScrub -Repo $Repo -LocalDir $LocalDir -Profile $Profile -Range $Range -Staged $Staged.IsPresent -Message $Message }
+            'scrub' { return Invoke-CliScrub -Repo $Repo -RepoGiven $PSBoundParameters.ContainsKey('Repo') -LocalDir $LocalDir -Profile $Profile -Range $Range -Staged $Staged.IsPresent -Message $Message }
         }
 
         $config = Read-CliConfig -LocalDir $LocalDir

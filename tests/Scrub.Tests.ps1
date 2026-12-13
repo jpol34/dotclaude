@@ -69,6 +69,11 @@ Describe 'Get-ScrubLineRules' {
         Get-ScrubLineRules -Line $line -Rules (Get-ScrubRules) | Should -Contain $_
     }
 
+    It 'flags a keyword assignment in a JSON-quoted key' {
+        $line = '    "MY_API' + '_KEY": "' + 'key_' + ('a1B2' * 6) + '",'
+        Get-ScrubLineRules -Line $line -Rules (Get-ScrubRules) | Should -Contain 'keyword-assignment'
+    }
+
     It 'covers every generic rule with a fixture' {
         (Get-ScrubRules).Name | Sort-Object | Should -Be ($Fixtures.Keys | Sort-Object)
     }
@@ -246,6 +251,72 @@ Describe 'Invoke-Scrub employer rules' {
     }
 }
 
+Describe 'Invoke-Scrub file paths' {
+    BeforeAll {
+        $script:PathEmployer = 'Initech' + 'Labs'
+    }
+
+    It 'flags an employer literal in an added path on work, naming the file at line 0' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
+        $rel = 'profiles/work/skills/' + $PathEmployer.ToLower() + '-deploy/SKILL.md'
+        Add-TestCommit -Repo $repo -Files @{ $rel = "neutral`n" }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir -Lines @($PathEmployer)) -Profile work
+        @($r.Findings | ForEach-Object { '{0}:{1}:{2}' -f $_.File, $_.Line, $_.Rule }) | Should -Be @("${rel}:0:employer-1")
+    }
+
+    It 'flags a renamed path and an empty new file' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'notes/plain.md' = "neutral text`n" }
+        $renamed = 'notes/' + $PathEmployer + '.md'
+        git -C $repo mv notes/plain.md $renamed
+        git -C $repo commit -q -m 'rename' 2>&1 | Out-Null
+        $empty = 'x/' + $PathEmployer + '-empty.txt'
+        Add-TestCommit -Repo $repo -Files @{ $empty = '' }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir -Lines @($PathEmployer)) -Profile work -Range 'HEAD~2..HEAD'
+        $files = @($r.Findings | Where-Object Line -EQ 0 | ForEach-Object File | Sort-Object)
+        $files | Should -Be (@($renamed, $empty) | Sort-Object)
+    }
+
+    It 'does not flag a deleted path' {
+        $repo = New-TestRepo
+        $rel = 'old/' + $PathEmployer + '.md'
+        Add-TestCommit -Repo $repo -Files @{ $rel = "x`n" }
+        git -C $repo rm -q -- $rel
+        git -C $repo commit -q -m 'drop' 2>&1 | Out-Null
+        (Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir -Lines @($PathEmployer)) -Profile work -Range 'HEAD~1..HEAD').Ok | Should -BeTrue
+    }
+
+    It 'flags a staged path' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
+        $rel = 'skills/' + $PathEmployer + '/SKILL.md'
+        New-Item -ItemType Directory -Force -Path (Split-Path (Join-Path $repo $rel)) | Out-Null
+        [IO.File]::WriteAllText((Join-Path $repo $rel), "neutral`n")
+        git -C $repo add -- $rel
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir -Lines @($PathEmployer)) -Profile work -Staged
+        @($r.Findings | ForEach-Object { '{0}:{1}:{2}' -f $_.File, $_.Line, $_.Rule }) | Should -Be @("${rel}:0:employer-1")
+    }
+}
+
+Describe 'Invoke-Scrub -Range forms' {
+    It 'accepts a commit followed by --not --remotes and scans only commits on no remote' {
+        $upstream = New-TestRepo
+        Add-TestCommit -Repo $upstream -Files @{ 'old.txt' = $Fixtures['slack-token'] + "`n" }
+        $clone = Join-Path $TestDrive ('clone' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        git clone -q $upstream $clone 2>&1 | Out-Null
+        git -C $clone config user.email 'test@example.invalid'
+        git -C $clone config user.name 'Test'
+        git -C $clone config commit.gpgsign false
+        Add-TestCommit -Repo $clone -Files @{ 'new.txt' = "fine`n" }
+        $sha = (git -C $clone rev-parse HEAD).Trim()
+        (Invoke-Scrub -Repo $clone -LocalDir (New-LocalDir) -Profile home -Range "$sha --not --remotes").Ok | Should -BeTrue
+        Add-TestCommit -Repo $clone -Files @{ 'new2.txt' = $Fixtures['aws-access-key'] + "`n" }
+        $sha = (git -C $clone rev-parse HEAD).Trim()
+        @((Invoke-Scrub -Repo $clone -LocalDir (New-LocalDir) -Profile home -Range "$sha --not --remotes").Findings).Rule | Should -Be @('aws-access-key')
+    }
+}
+
 Describe 'Invoke-Scrub -Staged' {
     It 'scans staged added lines and the draft message' {
         $repo = New-TestRepo
@@ -305,17 +376,110 @@ Describe 'Invoke-Scrub over the real repo history' {
 }
 
 Describe 'Get-PrePushHookText' {
-    It 'is an LF sh script that runs the scrub verb and exits with its code' {
-        $text = Get-PrePushHookText -Repo 'C:\Users\someone\dotclaude'
+    It 'is an LF sh script that scrubs each pushed ref from the pushing worktree' {
+        $text = Get-PrePushHookText
         $text | Should -BeLike '#!/bin/sh*'
         $text | Should -Not -Match "`r"
-        $text | Should -Match 'pwsh -NoProfile -File scripts/dotclaude\.ps1 scrub'
-        $text | Should -Match 'exit \$\?'
-        $text | Should -Match "cd 'C:/Users/someone/dotclaude'"
+        $text | Should -Not -Match '(?m)^\s*cd '
+        $text | Should -Match ([regex]::Escape('pwsh -NoProfile -File "$top/scripts/dotclaude.ps1" scrub -Range "$range"'))
+        $text | Should -Match ([regex]::Escape('git rev-parse --show-toplevel'))
+    }
+}
+
+Describe 'pre-push hook end to end' {
+    BeforeAll {
+        $script:HookRoot = Join-Path $TestDrive ('hook' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+        New-Item -ItemType Directory -Path $HookRoot | Out-Null
+        $script:Remote = Join-Path $HookRoot 'remote.git'
+        git init -q --bare -b main $Remote 2>&1 | Out-Null
+        $script:Clone = Join-Path $HookRoot 'clone'
+        git clone -q $Remote $Clone 2>&1 | Out-Null
+        foreach ($kv in @{ 'user.email' = 'test@example.invalid'; 'user.name' = 'Test'; 'commit.gpgsign' = 'false'; 'core.autocrlf' = 'false' }.GetEnumerator()) {
+            git -C $Clone config $kv.Key $kv.Value
+        }
+        git -C $Clone checkout -q -b main 2>&1 | Out-Null
+
+        # Stands in for scripts/dotclaude.ps1: logs what the hook passed, then runs the real scrub
+        # with a throwaway LocalDir so nothing under the user's home is read.
+        $script:HookLog = Join-Path $HookRoot 'calls.log'
+        $script:HookLocal = New-LocalDir
+        $psm1 = (Join-Path $RealRepo 'scripts' 'Dotclaude.psm1') -replace "'", "''"
+        $log = $HookLog -replace "'", "''"
+        $local = $HookLocal -replace "'", "''"
+        $stub = @(
+            'param([string]$Verb, [string]$Range)'
+            "Add-Content -LiteralPath '$log' -Value (`$Verb + '|' + `$Range + '|' + (Get-Location).ProviderPath)"
+            "Import-Module '$psm1' -Force"
+            "exit (Invoke-Dotclaude `$Verb -Range `$Range -LocalDir '$local' -Profile home)"
+        ) -join "`n"
+        # A secret already on the remote must not block later pushes of clean work.
+        Add-TestCommit -Repo $Clone -Files @{ 'scripts/dotclaude.ps1' = $stub + "`n"; 'old.txt' = $Fixtures['slack-token'] + "`n" }
+        git -C $Clone push -q origin main 2>&1 | Out-Null
+
+        $hooksRel = (git -C $Clone rev-parse --git-path hooks).Trim()
+        $hooksDir = if ([IO.Path]::IsPathRooted($hooksRel)) { $hooksRel } else { Join-Path $Clone $hooksRel }
+        New-Item -ItemType Directory -Force -Path $hooksDir | Out-Null
+        $hook = Join-Path $hooksDir 'pre-push'
+        [IO.File]::WriteAllText($hook, (Get-PrePushHookText), [Text.UTF8Encoding]::new($false))
+        if (-not $IsWindows) { chmod +x $hook }
+
+        $script:Worktree = Join-Path $HookRoot 'wt'
+        git -C $Clone worktree add -q -b feature $Worktree 2>&1 | Out-Null
+
+        function Invoke-Push([string]$Repo, [string[]]$PushArgs) {
+            $out = & git -C $Repo push origin @PushArgs 2>&1
+            @{ Code = $LASTEXITCODE; Text = ($out | Out-String) }
+        }
+        function Test-RemoteRef([string]$Ref) {
+            & git -C $Remote rev-parse --verify -q "refs/heads/$Ref" 2>$null | Out-Null
+            $LASTEXITCODE -eq 0
+        }
     }
 
-    It 'quotes a path containing a single quote' {
-        $text = Get-PrePushHookText -Repo "C:\it's\repo"
-        $text | Should -Match ([regex]::Escape("cd 'C:/it'\''s/repo'"))
+    BeforeEach {
+        if (Test-Path -LiteralPath $HookLog) { Remove-Item -LiteralPath $HookLog }
+    }
+
+    It 'passes a clean new branch from a worktree, scanning only commits on no remote' {
+        Add-TestCommit -Repo $Worktree -Files @{ 'clean.txt' = "fine`n" }
+        $sha = (git -C $Worktree rev-parse HEAD).Trim()
+        $r = Invoke-Push $Worktree @('feature')
+        $r.Code | Should -Be 0 -Because $r.Text
+        Test-RemoteRef 'feature' | Should -BeTrue
+        $call = @(Get-Content -LiteralPath $HookLog)
+        $call.Count | Should -Be 1
+        $parts = $call[0] -split '\|'
+        $parts[0] | Should -Be 'scrub'
+        $parts[1] | Should -Be "$sha --not --remotes"
+        (Resolve-Path $parts[2]).Path | Should -Be (Resolve-Path $Worktree).Path
+    }
+
+    It 'blocks an update push from a worktree that adds a secret, scanning remote..local' {
+        $before = (git -C $Remote rev-parse refs/heads/feature).Trim()
+        Add-TestCommit -Repo $Worktree -Files @{ 'leak.txt' = $Fixtures['aws-access-key'] + "`n" }
+        $sha = (git -C $Worktree rev-parse HEAD).Trim()
+        $r = Invoke-Push $Worktree @('feature')
+        $r.Code | Should -Not -Be 0
+        $r.Text | Should -Match 'leak\.txt:1 aws-access-key'
+        $r.Text | Should -Not -Match ([regex]::Escape($Fixtures['aws-access-key']))
+        (git -C $Remote rev-parse refs/heads/feature).Trim() | Should -Be $before
+        (@(Get-Content -LiteralPath $HookLog)[0] -split '\|')[1] | Should -Be "$before..$sha"
+        git -C $Worktree reset -q --hard HEAD~1
+    }
+
+    It 'blocks a new branch with a secret pushed from the main clone while main is level with origin' {
+        git -C $Clone checkout -q -b other 2>&1 | Out-Null
+        Add-TestCommit -Repo $Clone -Files @{ 'k.txt' = $Fixtures['generic-sk'] + "`n" }
+        git -C $Clone checkout -q main 2>&1 | Out-Null
+        $r = Invoke-Push $Clone @('other')
+        $r.Code | Should -Not -Be 0
+        Test-RemoteRef 'other' | Should -BeFalse
+    }
+
+    It 'lets a branch delete through without scanning' {
+        $r = Invoke-Push $Worktree @(':feature')
+        $r.Code | Should -Be 0 -Because $r.Text
+        Test-RemoteRef 'feature' | Should -BeFalse
+        Test-Path -LiteralPath $HookLog | Should -BeFalse
     }
 }

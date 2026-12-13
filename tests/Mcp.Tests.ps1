@@ -1,11 +1,14 @@
 BeforeAll {
     Set-StrictMode -Version Latest
+    . (Join-Path $PSScriptRoot '..' 'scripts' 'lib' 'Version.ps1')
     . (Join-Path $PSScriptRoot '..' 'scripts' 'lib' 'Manifest.ps1')
     . (Join-Path $PSScriptRoot '..' 'scripts' 'lib' 'Mcp.ps1')
 
     # Built at runtime so no file in the repo holds a secret-shaped literal.
     $script:Secret = 'fake' + 'val' + ([guid]::NewGuid().ToString('N'))
     $script:Open = '{{' + 'strongbox:'
+    $script:Requirements = Get-Content -Raw (Join-Path $PSScriptRoot '..' 'requirements.json') | ConvertFrom-Json -AsHashtable
+    $script:Version = [version]'2.1.346'
 
     function Write-JsonFile([string]$Path, $Value) {
         $dir = Split-Path -Parent $Path
@@ -65,8 +68,15 @@ BeforeAll {
         @{ Cli = $cli; State = $script:FakeState }
     }
 
-    function Get-Plan([hashtable]$Manifest, [scriptblock]$Resolver = $script:Resolver) {
-        @(Get-McpPlan -Repo $script:Repo -Profile 'home' -ClaudeJsonPath $script:ClaudeJson -Manifest $Manifest -Resolver $Resolver)
+    function Get-Plan([hashtable]$Manifest, [scriptblock]$Resolver = $script:Resolver, [version]$Version = $script:Version, [hashtable]$Requirements = $script:Requirements) {
+        @(Get-McpPlan -Repo $script:Repo -Profile 'home' -ClaudeJsonPath $script:ClaudeJson -Manifest $Manifest -Resolver $Resolver `
+                -Version $Version -Requirements $Requirements)
+    }
+
+    function Get-GatedRequirements([string]$Item, [string]$Min) {
+        $r = Get-Content -Raw (Join-Path $PSScriptRoot '..' 'requirements.json') | ConvertFrom-Json -AsHashtable
+        $r['items'][$Item] = $Min
+        $r
     }
 
     function Get-Item1([object[]]$Items, [string]$Id) { @($Items | Where-Object Id -EQ $Id)[0] }
@@ -187,6 +197,21 @@ Describe 'Mcp.ps1' {
             (Get-Item1 $items 'plain').Action | Should -Be 'create'
         }
 
+        It 'gives skip-version with the needed version for an mcp item override above this Claude, without resolving secrets' {
+            $req = Get-GatedRequirements 'mcp:web' '9.0.0'
+            $items = Get-Plan (New-EmptyManifest) { param($n) if ($n -eq 'arg') { 'x' } else { throw 'should not resolve' } } -Requirements $req
+            $web = Get-Item1 $items 'web'
+            $web.Action | Should -Be 'skip-version'
+            $web.Detail | Should -Be 'needs 9.0.0'
+            (Get-Item1 $items 'plain').Action | Should -Be 'create'
+        }
+
+        It 'gates every server on default.mcp' {
+            $req = Get-GatedRequirements 'skill:none' '1.0.0'
+            $req['default']['mcp'] = '3.0.0'
+            (Get-Plan (New-EmptyManifest) -Requirements $req).Action | Sort-Object -Unique | Should -Be @('skip-version')
+        }
+
         It 'never puts the secret into plan items' {
             $json = Get-Plan (New-EmptyManifest) | ConvertTo-Json -Depth 10
             $json | Should -Not -Match ([regex]::Escape($script:Secret))
@@ -230,6 +255,27 @@ Describe 'Mcp.ps1' {
             It 'gives local-edit when a recorded server was deleted outside dotclaude' {
                 $s = Read-Servers; $s.Remove('plain'); Set-Servers $s
                 (Get-Item1 (Get-Plan $script:Manifest) 'plain').Action | Should -Be 'local-edit'
+            }
+
+            It 'gives remove-version for an applied server that no longer fits, and apply removes it and drops L' {
+                $req = Get-GatedRequirements 'mcp:plain' '9.1.0'
+                $items = Get-Plan $script:Manifest -Requirements $req
+                $item = Get-Item1 $items 'plain'
+                $item.Action | Should -Be 'remove-version'
+                $item.Detail | Should -Be 'needs 9.1.0'
+                $fake = New-FakeCli
+                Invoke-McpApply -Items $items -Manifest $script:Manifest -BackupDir $script:BackupDir `
+                    -Cli $fake.Cli -Repo $script:Repo -ClaudeJsonPath $script:ClaudeJson -Resolver $script:Resolver
+                (Read-Servers).ContainsKey('plain') | Should -BeFalse
+                $script:Manifest.mcp.ContainsKey('plain') | Should -BeFalse
+                @($fake.State.Calls) | Should -Be @('remove plain')
+            }
+
+            It 'gives conflict for a gated server edited locally' {
+                $s = Read-Servers; $s.plain.args = @('-y', 'local'); Set-Servers $s
+                $item = Get-Item1 (Get-Plan $script:Manifest -Requirements (Get-GatedRequirements 'mcp:plain' '9.1.0')) 'plain'
+                $item.Action | Should -Be 'conflict'
+                $item.Detail | Should -Be 'needs 9.1.0'
             }
         }
     }

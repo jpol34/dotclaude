@@ -14,7 +14,7 @@ function Get-ScrubRules {
         'private-key'        = '-----BEGIN' + ' ([A-Z0-9]+ )*PRIV' + 'ATE KEY-----'
         'url-credentials'    = ':/' + '/[^/\s:@]+:[^/\s@]+@'
         'bearer-token'       = 'Bear' + 'er [A-Za-z0-9._\-]{20,}'
-        'keyword-assignment' = '(?i)(api[_-]?key|sec' + 'ret|tok' + 'en|pass' + 'word)\s*[:=]\s*["'']?[A-Za-z0-9_\-]{16,}'
+        'keyword-assignment' = '(?i)(api[_-]?key|sec' + 'ret|tok' + 'en|pass' + 'word)["'']?\s*[:=]\s*["'']?[A-Za-z0-9_\-]{16,}'
     }
     foreach ($name in $defs.Keys) {
         [pscustomobject]@{ Name = $name; Regex = [regex]::new($defs[$name]) }
@@ -70,19 +70,33 @@ function Invoke-ScrubGit {
     }
 }
 
-# Yields @{ File; Line; Text } for every added line of a unified diff, numbered in the new file.
+# Yields @{ File; Line; Text } for every added line of a unified diff, numbered in the new file,
+# plus a Line 0 entry whose Text is the path itself for every added, renamed or changed file.
 function Get-DiffAddedLines {
     param([AllowEmptyCollection()][string[]]$DiffLines)
     $file = $null
     $lineNo = 0
     # Header lines only precede a file's first hunk; inside hunks "+++" can be real content.
     $inHeader = $false
+    # An empty or binary new file has no "+++" line, so its path comes from the "diff --git" line.
+    $headerPath = $null
+    $isNew = $false
+    $pathEmitted = $false
     foreach ($raw in $DiffLines) {
-        if ($raw.StartsWith('diff --git ')) { $file = $null; $inHeader = $true; continue }
+        if ($raw.StartsWith('diff --git ')) {
+            if ($isNew -and -not $pathEmitted -and $headerPath) { @{ File = $headerPath; Line = 0; Text = $headerPath } }
+            $file = $null; $inHeader = $true; $isNew = $false; $pathEmitted = $false
+            # With --no-renames both sides name the same path: "a/<p> b/<p>".
+            $rest = $raw.Substring(11)
+            $headerPath = if ($rest.StartsWith('a/') -and ($rest.Length - 5) % 2 -eq 0) { $rest.Substring(2, ($rest.Length - 5) / 2) } else { $null }
+            continue
+        }
         if ($inHeader) {
+            if ($raw.StartsWith('new file mode')) { $isNew = $true; continue }
             if ($raw.StartsWith('+++ ')) {
                 $target = $raw.Substring(4)
                 $file = if ($target -eq '/dev/null') { $null } elseif ($target.StartsWith('b/')) { $target.Substring(2) } else { $target }
+                if ($null -ne $file) { @{ File = $file; Line = 0; Text = $file }; $pathEmitted = $true }
                 continue
             }
             if (-not $raw.StartsWith('@@')) { continue }
@@ -101,6 +115,7 @@ function Get-DiffAddedLines {
             $lineNo++
         }
     }
+    if ($isNew -and -not $pathEmitted -and $headerPath) { @{ File = $headerPath; Line = 0; Text = $headerPath } }
 }
 
 # Rules run once over all lines joined by NUL (which no rule can match across), because a
@@ -196,7 +211,9 @@ function Invoke-Scrub {
         }
         if ($hasHead) {
             # One git call for the whole range: process start-up dominates on Windows.
-            $logArgs = @('log', '--root', '--diff-merges=first-parent', '--format=%x01%H%n%B%x01', '-p') + $diffArgs + @($Range)
+            # A range may be several revision arguments, such as "<sha> --not --remotes".
+            $revs = @($Range -split '\s+' | Where-Object { $_ })
+            $logArgs = @('log', '--root', '--diff-merges=first-parent', '--format=%x01%H%n%B%x01', '-p') + $diffArgs + $revs
             $log = Invoke-ScrubGit -Repo $Repo -Arguments $logArgs
             Add-ScrubFindings -Findings $findings -Entries @(Get-LogEntries -LogLines $log) -Rules $rules
         }
@@ -204,14 +221,22 @@ function Invoke-Scrub {
     @{ Ok = ($findings.Count -eq 0); Findings = $findings.ToArray() }
 }
 
+# Runs in the pushing worktree, so linked worktrees share the one hook in the common hooks dir.
+# git passes "<local ref> <local sha> <remote ref> <remote sha>" per pushed ref on stdin.
 function Get-PrePushHookText {
-    param([Parameter(Mandatory)][string]$Repo)
-    $path = ($Repo -replace '\\', '/') -replace "'", "'\''"
     $lines = @(
         '#!/bin/sh'
-        "cd '$path' || exit 1"
-        'pwsh -NoProfile -File scripts/dotclaude.ps1 scrub'
-        'exit $?'
+        'top=$(git rev-parse --show-toplevel) || exit 1'
+        'status=0'
+        'while read -r local_ref local_sha remote_ref remote_sha; do'
+        '  case "$local_sha" in *[!0]*) ;; *) continue ;; esac'
+        '  range="$local_sha --not --remotes"'
+        '  case "$remote_sha" in'
+        '    *[!0]*) git cat-file -e "$remote_sha^{commit}" 2>/dev/null && range="$remote_sha..$local_sha" ;;'
+        '  esac'
+        '  pwsh -NoProfile -File "$top/scripts/dotclaude.ps1" scrub -Range "$range" </dev/null || status=1'
+        'done'
+        'exit $status'
     )
     ($lines -join "`n") + "`n"
 }

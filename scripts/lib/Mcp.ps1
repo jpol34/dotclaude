@@ -124,11 +124,13 @@ function Get-McpPlan {
         [Parameter(Mandatory)][string]$Profile,
         [Parameter(Mandatory)][string]$ClaudeJsonPath,
         [Parameter(Mandatory)][hashtable]$Manifest,
+        [Parameter(Mandatory)][version]$Version,
+        [Parameter(Mandatory)][hashtable]$Requirements,
         [scriptblock]$Resolver = $script:McpDefaultResolver
     )
     $templates = Get-McpTemplates $Repo $Profile
     $current = Read-McpServers -ClaudeJsonPath $ClaudeJsonPath
-    $recorded = if ($Manifest.ContainsKey('mcp') -and $Manifest.mcp) { $Manifest.mcp } else { @{} }
+    $recorded = if ($Manifest.ContainsKey('mcp') -and $Manifest.mcp) { $Manifest.mcp } else { New-ManifestSection }
     $vaultDown = $false
 
     $names = [Collections.Generic.List[string]]::new()
@@ -138,8 +140,21 @@ function Get-McpPlan {
         $source = $null
         $dPresent = $false
         $desired = $null
+        $detail = $null
+        $gated = $false
         if ($templates.Contains($name)) {
             $source = $templates[$name].Source
+            $min = Get-ItemMinVersion -Kind mcp -Id $name -Requirements $Requirements
+            if (-not (Test-Fits -Min $min -Current $Version)) {
+                $gated = $true
+                $detail = "needs $min"
+                if (-not $recorded.Contains($name)) {
+                    New-McpItem $name 'skip-version' $source $detail
+                    continue
+                }
+            }
+        }
+        if ($templates.Contains($name) -and -not $gated) {
             $tmpl = $templates[$name].Definition
             # One throw means the vault is down; later servers skip the resolver.
             $r = if ($vaultDown -and @(Get-McpPlaceholderNames $tmpl).Count) {
@@ -177,7 +192,9 @@ function Get-McpPlan {
             elseif ($dEqualsL) { 'local-edit' }
             else { 'conflict' }
         }
-        New-McpItem $name $action $source
+        # A gated server counts as absent from the repo; a local edit to it still needs a decision.
+        if ($gated -and $action -ne 'conflict') { $action = 'remove-version' }
+        New-McpItem $name $action $source $detail
     }
 }
 
@@ -198,14 +215,15 @@ function Invoke-McpApply {
         [scriptblock]$Resolver = $script:McpDefaultResolver,
         [scriptblock]$Cli = $script:McpDefaultCli
     )
-    if (-not $Manifest.ContainsKey('mcp') -or $null -eq $Manifest.mcp) { $Manifest.mcp = @{} }
+    if (-not $Manifest.ContainsKey('mcp') -or $null -eq $Manifest.mcp) { $Manifest.mcp = New-ManifestSection }
 
     foreach ($item in $Items) {
-        if ($item.Kind -ne 'mcp' -or $item.Action -notin 'noop', 'create', 'update', 'remove') { continue }
+        if ($item.Kind -ne 'mcp' -or $item.Action -notin 'noop', 'create', 'update', 'remove', 'remove-version') { continue }
         $name = [string]$item.Id
+        $removing = $item.Action -in 'remove', 'remove-version'
 
         $desired = $null
-        if ($item.Source) {
+        if ($item.Source -and -not $removing) {
             $tmpl = (Read-McpJsonFile (Join-Path $Repo $item.Source))[$name]
             if ($null -eq $tmpl) { throw "MCP server '$name' is not in $($item.Source)" }
             $r = Resolve-McpTemplate -Definition $tmpl -Resolver $Resolver
@@ -223,7 +241,7 @@ function Invoke-McpApply {
         }
 
         $saved = $null
-        if ($item.Action -in 'update', 'remove') {
+        if ($item.Action -eq 'update' -or $removing) {
             $saved = (Read-McpServers -ClaudeJsonPath $ClaudeJsonPath)[$name]
             if ($null -ne $saved) {
                 $dir = Join-Path $BackupDir 'mcp'
@@ -236,7 +254,7 @@ function Invoke-McpApply {
             }
         }
 
-        if ($item.Action -eq 'remove') {
+        if ($removing) {
             $Manifest.mcp.Remove($name)
             continue
         }

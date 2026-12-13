@@ -170,7 +170,7 @@ function Get-SettingsPlan {
     )
     $desiredMap = Get-SettingsPathMap -Settings $Desired
     $currentMap = Get-SettingsPathMap -Settings (Read-CurrentSettings -ClaudeHome $ClaudeHome)
-    $last = if ($Manifest.ContainsKey('settings') -and $Manifest['settings']) { $Manifest['settings'] } else { @{} }
+    $last = if ($Manifest.ContainsKey('settings') -and $Manifest['settings']) { $Manifest['settings'] } else { New-ManifestSection }
 
     $paths = [Collections.Generic.List[string]]::new()
     $paths.AddRange([string[]]@($desiredMap.Keys))
@@ -216,6 +216,8 @@ function Get-SettingsPlan {
             Target = $path
             Detail = $detail
             Value  = $d
+            # A noop with D absent (removed from the repo and already gone locally) must drop L, not record null.
+            DesiredPresent = ($dPresent -and -not $gated)
         }
     }
 }
@@ -255,10 +257,14 @@ function Invoke-SettingsApply {
         [IO.File]::Move($tmp, $path, $true)
     }
 
-    if (-not $Manifest.ContainsKey('settings') -or $null -eq $Manifest['settings']) { $Manifest['settings'] = @{} }
+    if (-not $Manifest.ContainsKey('settings') -or $null -eq $Manifest['settings']) { $Manifest['settings'] = New-ManifestSection }
     foreach ($item in $settingItems) {
         switch ($item.Action) {
-            { $_ -in 'noop', 'create', 'update' } { $Manifest['settings'][$item.Id] = $item.Value }
+            'noop' {
+                if ($item.DesiredPresent) { $Manifest['settings'][$item.Id] = $item.Value }
+                else { $Manifest['settings'].Remove($item.Id) }
+            }
+            { $_ -in 'create', 'update' } { $Manifest['settings'][$item.Id] = $item.Value }
             { $_ -in 'remove', 'remove-version' } { $Manifest['settings'].Remove($item.Id) }
         }
     }

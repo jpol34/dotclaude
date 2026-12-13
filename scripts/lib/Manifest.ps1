@@ -46,6 +46,14 @@ function ConvertTo-CanonicalJson {
     ConvertTo-Json -InputObject $value -Compress
 }
 
+# Manifest keys are case-sensitive (permission rules can differ only in case), matching what
+# ConvertFrom-Json -AsHashtable returns on read-back.
+function New-ManifestSection {
+    [OutputType([hashtable])]
+    param()
+    [hashtable]::new([StringComparer]::Ordinal)
+}
+
 function New-EmptyManifest {
     @{
         schema        = 1
@@ -53,10 +61,10 @@ function New-EmptyManifest {
         profile       = $null
         claudeVersion = $null
         appliedAt     = $null
-        links         = @{}
-        files         = @{}
-        settings      = @{}
-        mcp           = @{}
+        links         = (New-ManifestSection)
+        files         = (New-ManifestSection)
+        settings      = (New-ManifestSection)
+        mcp           = (New-ManifestSection)
     }
 }
 
@@ -83,7 +91,7 @@ function Read-Manifest {
         throw "Unsupported manifest schema '$found' in $path (expected 1)"
     }
     foreach ($section in 'links', 'files', 'settings', 'mcp') {
-        if (-not $manifest.ContainsKey($section) -or $null -eq $manifest[$section]) { $manifest[$section] = @{} }
+        if (-not $manifest.ContainsKey($section) -or $null -eq $manifest[$section]) { $manifest[$section] = New-ManifestSection }
     }
     $manifest
 }

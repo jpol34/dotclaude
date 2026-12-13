@@ -19,7 +19,7 @@ pwsh -NoProfile -File <repo>/scripts/dotclaude.ps1 <verb> [flags]
 Verbs: `first-run`, `init`, `plan`, `apply`, `status`, `scrub`.
 Flags: `-Json`, `-Resolve`, `-Profile`, `-Range`, `-Staged`, `-Message`.
 
-- `-Resolve` takes a JSON object string, for example `'{"skill:handoff":"repo"}'`. Keys are `<Kind>:<Id>` as shown in `plan -Json`; values are `repo` or `local`.
+- `-Resolve` takes a JSON object string, for example `'{"claudemd:CLAUDE.md":"repo"}'`. Keys are `<Kind>:<Id>` as shown in `plan -Json`; values are `repo` or `local`.
 - `-Profile home|work` is used by `init`, and by `scrub` when `config.json` does not exist yet.
 - `-Range`, or `-Staged` with `-Message`, applies to `scrub`.
 
@@ -36,7 +36,7 @@ Exit codes:
 
 - Never print a secret value. Secrets live in Strongbox; the repo holds only `{{strongbox:<name>}}` placeholders.
 - Never run `git push --force`.
-- Never edit files in `~/.claude/dotclaude-local/` except through first-run.
+- Never edit files in `~/.claude/dotclaude-local/` except through first-run, or the machine-local `CLAUDE.md` there when sync ports a "this computer only" change on Jordan's OK.
 - Keep the repo clone on `main`.
 - Every step that writes (a port into the repo, a commit, a push, `apply`) waits for Jordan's OK in plain words. Describe what will change first, then ask.
 - Plain language only: say "your settings", "the shared set", "this computer", not item kinds or action names.
