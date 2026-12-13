@@ -63,7 +63,7 @@
       "@abhaybabbar/retellai-mcp-server"
     ],
     "env": {
-      "RETELL_API_KEY": "{{strongbox:mcp.retellai.api-key}}"
+      "RETELL_API_KEY": "{{strongbox:retell-personal-mcp-key}}"
     }
   },
   "kraken": {
@@ -85,7 +85,7 @@
       "mcp-google-vision"
     ],
     "env": {
-      "GOOGLE_API_KEY": "{{strongbox:mcp.google-vision.api-key}}"
+      "GOOGLE_API_KEY": "{{strongbox:GOOGLE_VISION_API_KEY}}"
     }
   },
   "fal": {
