@@ -7,7 +7,8 @@ disable-model-invocation: true
 # Retro
 
 Suggest improvements to the agent's **environment** so future sessions go better. The output is a
-ranked list of proposals. Make no edits until Jordan picks which ones to apply.
+ranked list of proposals, put to Jordan through the `AskUserQuestion` tool. Make no edits until
+Jordan picks which ones to apply.
 
 ## Steps
 
@@ -64,6 +65,13 @@ ranked list of proposals. Make no edits until Jordan picks which ones to apply.
 
 5. **Present the proposals in order of severity.** For each: what went wrong (with a transcript
    reference), the proposed change, its home, and whether it is a check or a written rule.
+
+6. **Ask through the question tool.** After the written list, put every proposal to Jordan in one
+   `AskUserQuestion` call, one question per proposal (batch four at a time if there are more).
+   Each question names the proposal and its home, so it stands on its own. The first option is your
+   recommendation, its label ending in `(Recommended)`, with a one-line reason in its description.
+   Other options cover the real alternatives: a narrower version, a different home, or skipping it.
+   Apply only what Jordan picks.
 
 ## Implementation and Review
 
