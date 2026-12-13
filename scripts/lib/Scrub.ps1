@@ -1,0 +1,217 @@
+Set-StrictMode -Version Latest
+
+# Every pattern is split by concatenation so this file never matches a rule when the repo scans itself.
+function Get-ScrubRules {
+    $defs = [ordered]@{
+        'github-token'       = 'gh' + '[pousr]_[A-Za-z0-9]{36,}'
+        'github-pat'         = 'github' + '_pat_'
+        'anthropic-key'      = 'sk' + '-ant-'
+        'generic-sk'         = 'sk' + '-[A-Za-z0-9]{20,}'
+        'aws-access-key'     = 'AK' + 'IA[0-9A-Z]{16}'
+        'slack-token'        = 'xo' + 'x[abprs]-'
+        'google-api-key'     = 'AI' + 'za[0-9A-Za-z_\-]{35}'
+        'twilio-sid'         = '(AC|SK)' + '[0-9a-f]{32}'
+        'private-key'        = '-----BEGIN' + ' ([A-Z0-9]+ )*PRIV' + 'ATE KEY-----'
+        'url-credentials'    = ':/' + '/[^/\s:@]+:[^/\s@]+@'
+        'bearer-token'       = 'Bear' + 'er [A-Za-z0-9._\-]{20,}'
+        'keyword-assignment' = '(?i)(api[_-]?key|sec' + 'ret|tok' + 'en|pass' + 'word)\s*[:=]\s*["'']?[A-Za-z0-9_\-]{16,}'
+    }
+    foreach ($name in $defs.Keys) {
+        [pscustomobject]@{ Name = $name; Regex = [regex]::new($defs[$name]) }
+    }
+}
+
+# Rule names carry the scrub.txt line number, never the entry itself.
+function Get-EmployerRules {
+    param([Parameter(Mandatory)][string]$LocalDir)
+    $path = Join-Path $LocalDir 'scrub.txt'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    $lines = (Get-Content -LiteralPath $path -Raw) -split '\r?\n'
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $entry = $lines[$i].Trim()
+        if ($entry -eq '' -or $entry.StartsWith('#')) { continue }
+        $name = 'employer-' + ($i + 1)
+        if ($entry.StartsWith('re:')) {
+            try {
+                $regex = [regex]::new($entry.Substring(3))
+            }
+            catch {
+                throw "scrub.txt line $($i + 1) is not a valid regex"
+            }
+        }
+        else {
+            $regex = [regex]::new([regex]::Escape($entry), [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        }
+        [pscustomobject]@{ Name = $name; Regex = $regex }
+    }
+}
+
+$script:ScrubExempt = [regex]::new('\{\{strong' + 'box:[^}\x00]*\}\}|\$\{[^}\x00]*\}')
+
+function Get-ScrubLineRules {
+    param([AllowEmptyString()][string]$Line, [object[]]$Rules)
+    $text = $script:ScrubExempt.Replace($Line, { param($m) ' ' * $m.Length })
+    foreach ($rule in $Rules) {
+        if ($rule.Regex.IsMatch($text)) { $rule.Name }
+    }
+}
+
+function Invoke-ScrubGit {
+    param([string]$Repo, [string[]]$Arguments)
+    $previous = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    try {
+        $out = & git -C $Repo -c core.quotePath=false @Arguments 2>$null
+        if ($LASTEXITCODE -ne 0) { throw "git $($Arguments[0]) failed in $Repo (exit $LASTEXITCODE)" }
+        @($out)
+    }
+    finally {
+        [Console]::OutputEncoding = $previous
+    }
+}
+
+# Yields @{ File; Line; Text } for every added line of a unified diff, numbered in the new file.
+function Get-DiffAddedLines {
+    param([AllowEmptyCollection()][string[]]$DiffLines)
+    $file = $null
+    $lineNo = 0
+    # Header lines only precede a file's first hunk; inside hunks "+++" can be real content.
+    $inHeader = $false
+    foreach ($raw in $DiffLines) {
+        if ($raw.StartsWith('diff --git ')) { $file = $null; $inHeader = $true; continue }
+        if ($inHeader) {
+            if ($raw.StartsWith('+++ ')) {
+                $target = $raw.Substring(4)
+                $file = if ($target -eq '/dev/null') { $null } elseif ($target.StartsWith('b/')) { $target.Substring(2) } else { $target }
+                continue
+            }
+            if (-not $raw.StartsWith('@@')) { continue }
+            $inHeader = $false
+        }
+        if ($raw.StartsWith('@@')) {
+            $hunk = [regex]::Match($raw, '^@@+ [^@]*\+(\d+)(,\d+)? @@')
+            if ($hunk.Success) { $lineNo = [int]$hunk.Groups[1].Value; continue }
+        }
+        if ($null -eq $file) { continue }
+        if ($raw.StartsWith('+')) {
+            @{ File = $file; Line = $lineNo; Text = $raw.Substring(1) }
+            $lineNo++
+        }
+        elseif ($raw.StartsWith(' ')) {
+            $lineNo++
+        }
+    }
+}
+
+# Rules run once over all lines joined by NUL (which no rule can match across), because a
+# per-line regex call in PowerShell is too slow for a full history scan.
+function Add-ScrubFindings {
+    param([System.Collections.Generic.List[hashtable]]$Findings, [object[]]$Entries, [object[]]$Rules)
+    if ($Entries.Count -eq 0) { return }
+    $starts = [int[]]::new($Entries.Count)
+    $offset = 0
+    for ($i = 0; $i -lt $Entries.Count; $i++) {
+        $starts[$i] = $offset
+        $offset += $Entries[$i].Text.Length + 1
+    }
+    $joined = [string]::Join([char]0, [string[]]@($Entries | ForEach-Object { $_.Text }))
+    $clean = $script:ScrubExempt.Replace($joined, { param($m) ' ' * $m.Length })
+    foreach ($rule in $Rules) {
+        $seen = [System.Collections.Generic.HashSet[int]]::new()
+        foreach ($match in $rule.Regex.Matches($clean)) {
+            $index = [Array]::BinarySearch($starts, $match.Index)
+            if ($index -lt 0) { $index = (-bnot $index) - 1 }
+            if ($seen.Add($index)) {
+                $Findings.Add(@{ File = $Entries[$index].File; Line = $Entries[$index].Line; Rule = $rule.Name })
+            }
+        }
+    }
+}
+
+# Splits `git log -p --format=%x01%H%n%B%x01` output into message lines and added diff lines.
+function Get-LogEntries {
+    param([AllowEmptyCollection()][string[]]$LogLines)
+    $header = [regex]::new('^\x01([0-9a-f]{40})$')
+    $i = 0
+    while ($i -lt $LogLines.Count) {
+        $m = $header.Match($LogLines[$i])
+        if (-not $m.Success) { $i++; continue }
+        $file = 'commit message ' + $m.Groups[1].Value.Substring(0, 7)
+        $i++
+        $body = [System.Collections.Generic.List[string]]::new()
+        while ($i -lt $LogLines.Count) {
+            $line = $LogLines[$i]
+            $i++
+            if ($line.EndsWith([char]1)) {
+                $body.Add($line.Substring(0, $line.Length - 1))
+                break
+            }
+            $body.Add($line)
+        }
+        Get-MessageLines -File $file -Message ($body -join "`n").TrimEnd()
+        $start = $i
+        while ($i -lt $LogLines.Count -and -not $header.IsMatch($LogLines[$i])) { $i++ }
+        if ($i -gt $start) { Get-DiffAddedLines -DiffLines $LogLines[$start..($i - 1)] }
+    }
+}
+
+function Get-MessageLines {
+    param([string]$File, [AllowEmptyString()][string]$Message)
+    $lines = $Message -split '\r?\n'
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        @{ File = $File; Line = $i + 1; Text = $lines[$i] }
+    }
+}
+
+function Invoke-Scrub {
+    param(
+        [Parameter(Mandatory)][string]$Repo,
+        [Parameter(Mandatory)][string]$LocalDir,
+        [Parameter(Mandatory)][ValidateSet('home', 'work')][string]$Profile,
+        [string]$Range,
+        [switch]$Staged,
+        [AllowEmptyString()][string]$Message
+    )
+    $findings = [System.Collections.Generic.List[hashtable]]::new()
+    $employer = @(Get-EmployerRules -LocalDir $LocalDir)
+    if ($Profile -eq 'work' -and $employer.Count -eq 0) {
+        $findings.Add(@{ File = (Join-Path $LocalDir 'scrub.txt'); Line = 0; Rule = 'employer-list-missing' })
+    }
+    $rules = @(Get-ScrubRules) + $employer
+    $diffArgs = @('-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/')
+
+    if ($Staged) {
+        $diff = Invoke-ScrubGit -Repo $Repo -Arguments (@('diff', '--cached') + $diffArgs)
+        Add-ScrubFindings -Findings $findings -Entries @(Get-DiffAddedLines -DiffLines $diff) -Rules $rules
+        if ($Message) {
+            Add-ScrubFindings -Findings $findings -Entries @(Get-MessageLines -File 'commit message' -Message $Message) -Rules $rules
+        }
+    }
+    else {
+        & git -C $Repo rev-parse --verify -q HEAD 2>$null | Out-Null
+        $hasHead = $LASTEXITCODE -eq 0
+        if (-not $Range -and $hasHead) {
+            & git -C $Repo rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null | Out-Null
+            $Range = if ($LASTEXITCODE -eq 0) { '@{u}..HEAD' } else { 'HEAD' }
+        }
+        if ($hasHead) {
+            # One git call for the whole range: process start-up dominates on Windows.
+            $logArgs = @('log', '--root', '--diff-merges=first-parent', '--format=%x01%H%n%B%x01', '-p') + $diffArgs + @($Range)
+            $log = Invoke-ScrubGit -Repo $Repo -Arguments $logArgs
+            Add-ScrubFindings -Findings $findings -Entries @(Get-LogEntries -LogLines $log) -Rules $rules
+        }
+    }
+    @{ Ok = ($findings.Count -eq 0); Findings = $findings.ToArray() }
+}
+
+function Get-PrePushHookText {
+    param([Parameter(Mandatory)][string]$Repo)
+    $path = ($Repo -replace '\\', '/') -replace "'", "'\''"
+    $lines = @(
+        '#!/bin/sh'
+        "cd '$path' || exit 1"
+        'pwsh -NoProfile -File scripts/dotclaude.ps1 scrub'
+        'exit $?'
+    )
+    ($lines -join "`n") + "`n"
+}
