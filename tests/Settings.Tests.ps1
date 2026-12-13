@@ -229,6 +229,29 @@ Describe 'Invoke-SettingsApply' {
         $manifest.settings['model'] | Should -Be 'opus'
     }
 
+    It 'drops L for a repo-removed key that is already gone, so a later local key stays unmanaged' {
+        $claudeHome = New-ClaudeHome '{"model":"opus"}'
+        $manifest = New-EmptyManifest
+        $manifest.settings['model'] = 'opus'
+        $manifest.settings['removedKey'] = 'old'
+        $items = Get-Plan @{ model = 'opus' } $claudeHome $manifest
+        (Find-Item $items 'removedKey').Action | Should -Be 'noop'
+        Invoke-Apply $items $claudeHome $manifest
+        $manifest.settings.ContainsKey('removedKey') | Should -BeFalse
+
+        Write-JsonFile (Join-Path $claudeHome 'settings.json') '{"model":"opus","removedKey":"mine"}'
+        Find-Item (Get-Plan @{ model = 'opus' } $claudeHome $manifest) 'removedKey' | Should -BeNullOrEmpty
+    }
+
+    It 'keeps L entries for permission rules that differ only in case on a first apply' {
+        $claudeHome = New-ClaudeHome
+        $manifest = New-EmptyManifest
+        $items = Get-Plan @{ permissions = @{ allow = @('Bash(x)', 'bash(x)') } } $claudeHome $manifest
+        Invoke-Apply $items $claudeHome $manifest
+        $manifest.settings.Count | Should -Be 2
+        @((Read-Settings $claudeHome).permissions.allow) | Should -Be @('Bash(x)', 'bash(x)')
+    }
+
     It 'removes an emptied one-level parent object after its last managed child goes' {
         $claudeHome = New-ClaudeHome '{"env":{"A":"1"},"x":1}'
         $manifest = New-EmptyManifest

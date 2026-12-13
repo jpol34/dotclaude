@@ -148,7 +148,7 @@ Describe 'config handling' {
         $r = Invoke-Cli init @{ Profile = 'home'; Repo = $script:Repo }
         $r.Code | Should -Be 0
         $hook = Join-Path $script:Repo '.git' 'hooks' 'pre-push'
-        [IO.File]::ReadAllText($hook) | Should -BeExactly (Get-PrePushHookText -Repo $script:Repo)
+        [IO.File]::ReadAllText($hook) | Should -BeExactly (Get-PrePushHookText)
     }
 }
 
@@ -300,6 +300,29 @@ Describe 'scrub' {
         $r.Code | Should -Be 1
         $r.Text | Should -Match 'leak\.txt:1 aws-access-key'
         $r.Text | Should -Not -Match $token
+    }
+
+    It 'scans the checkout of the working directory, taking only the profile from config' {
+        Write-Config
+        $other = Join-Path $script:Root 'other'
+        & git init -q $other 2>$null
+        Write-TextFile (Join-Path $other 'leak.txt') ('key ' + 'AK' + 'IA' + ('Q' * 16) + "`n")
+        & git -C $other add -A 2>$null
+        & git -C $other -c user.name=t -c user.email=t@example.test commit -q -m 'leak' 2>$null
+        $params = @{ Verb = 'scrub'; LocalDir = $script:LocalDir }
+        Push-Location -LiteralPath $other
+        try { $code = @(Invoke-Dotclaude @params 6>$null)[-1] } finally { Pop-Location }
+        $code | Should -Be 1
+    }
+
+    It 'falls back to the config repo outside any git checkout' {
+        Write-Config
+        $plain = Join-Path $script:Root 'plain'
+        New-Item -ItemType Directory -Path $plain | Out-Null
+        $params = @{ Verb = 'scrub'; LocalDir = $script:LocalDir }
+        Push-Location -LiteralPath $plain
+        try { $code = @(Invoke-Dotclaude @params 6>$null)[-1] } finally { Pop-Location }
+        $code | Should -Be 0
     }
 
     It 'exits 3 with no config and no -Profile' {
