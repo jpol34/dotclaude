@@ -11,6 +11,11 @@
             "type": "command",
             "command": "node \"$HOME/.claude/hooks/context-compact-check.cjs\"",
             "shell": "bash"
+          },
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/stop-guard.cjs\"",
+            "shell": "bash"
           }
         ]
       }

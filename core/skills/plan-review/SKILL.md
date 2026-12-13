@@ -32,6 +32,17 @@ mode and do not dispatch anyone.
    source yourself, and list any you reject with the evidence, following `receiving-code-review`.
 4. In `apply` mode, make the fixes. If a fix changes an interface, an invariant or an acceptance
    criterion, have one new reviewer who has not seen the earlier findings review the result.
+   - **Hand the edits to an applier.** For a long plan, give one agent the verified findings list
+     (finding, where, fix) and have it make the edits and append the change-log entry. Keep the
+     plan text out of your own context: check its work by grepping the changed passages.
+   - **Scope later rounds to the change.** From round 3 on, save the plan before applying fixes and
+     give the reviewer that earlier copy's path and the round's change-log entry. Its job is what
+     changed, plus every other place that uses or depends on what changed. It doesn't re-read the
+     rest of the plan from scratch.
+   - **Ask before round 4.** After round 3, don't dispatch automatically. Show the user the
+     blocker count for each round and whether the last round's blockers were structural or
+     leftovers from earlier fixes. Ask through `AskUserQuestion` whether to run another round or
+     move on to building with a per-task code review, and give a recommendation.
 
 If no independent reviewer can be dispatched, say so and stop at NEEDS INPUT. Never present a
 self-review as a review.
