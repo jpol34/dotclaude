@@ -1,15 +1,13 @@
 ---
 name: writing-contracts
-description: Use when you have a spec or requirements for a multi-step task, before touching code. Produces contract-form implementation plans — file maps, signatures, invariants, and acceptance criteria, not function bodies — capped at roughly 5 steps and 1-2 files per task across four task shapes.
+description: Use when you have a spec or requirements for a multi-step task, before touching code. Produces contract-form implementation plans — file maps, signatures, invariants, and acceptance criteria, not function bodies — capped at roughly 5 steps and 1-2 files per task across four task shapes. Replaces superpowers:writing-plans at the dev-cycle call site.
 ---
 
 # Writing Contracts
 
 Write implementation plans as contracts: what a task touches, what it guarantees, and how to check
-it did — never the code that satisfies the contract. See `reference.md` for why.
-
-Rules that mention the **dev-cycle gate** exist for that automation. They bind only in a project
-that has the gate; elsewhere, skip the citation gotchas and the gate-specific marker formats.
+it did — never the code that satisfies the contract. See `reference.md` for why, and what this
+cuts from the vendored `writing-plans` skill it replaces (which stays untouched and unshadowed).
 
 **Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md` (a stated user preference
 for location overrides this).
@@ -32,21 +30,6 @@ permission checks typically spans more than one layer (a server-side gate and a 
 affordance, a schema and its migration, a type and its serializer); copying only the layer you
 happened to open first produces a file map that is complete relative to what you read, not relative
 to what "same as X" actually requires.
-
-**Name shared files.** When several tasks edit the same file (a registry of event types, a central
-types file), the file map says so. Either order those tasks one after another or assign each task
-the entries it adds. Parallel builders editing an unclaimed shared file collide in merge conflicts.
-
-## Interfaces section
-
-Give the plan one `## Interfaces` section. It declares each signature, type, table and job key that
-more than one task uses, exactly once, with its full signature and its owning task in parentheses,
-e.g. `` - `compileFilters(rules: Rule[]): { specs: Spec[]; skipped: Rule[] }` (T3.6) ``. Tasks
-refer to these by name and never restate or extend a shared signature in prose. An amendment that
-changes one edits this entry, so every consumer sees one version. Run
-`py -I scripts/contract_lint.py <plan>` (in this skill's folder) after writing and after each
-amendment. It flags a function declared with two different signatures, and a task that uses an
-interface before its owning task in `## Execution order`.
 
 ## Tasks are contracts, not code
 
@@ -112,7 +95,7 @@ than guessed and presented as fact.
 Add an `## Assumptions` section listing every `[assumed]` claim the plan rests on in one place, so a
 reviewer can check them without hunting through task prose for the marker.
 
-### Citation gotchas (dev-cycle gate)
+### Citation gotchas (learned from a real gate failure)
 
 The dev-cycle gate's citation check is a naive scanner, not a markdown parser — it counts every
 literal `[src:`, `[live:`, or `[doc:` substring in the file, then tries to fully parse each one.
@@ -155,31 +138,9 @@ exception. Halt and wait for the user's approval only when an amendment changes 
 approved — a signature, an invariant, an acceptance criterion. Clarifying, splitting, or reordering
 unapproved steps does not halt; it is recorded and the plan continues.
 
-For more than a couple of edits to a long plan, write them as a JSON list of `{"old", "new"}` pairs
-and run `py -I scripts/apply_edits.py <plan> <edits.json>`. Each `old` must match exactly once, and
-one failed edit leaves the plan unchanged.
-
-## Check before handoff
-
-Check the saved document against this list and fix every miss before showing it to the user. This is
-the author's own check for completeness. It does not replace an independent review.
-
-- Every type, function and file a task names is defined in the document or exists in the codebase.
-- `contract_lint.py` reports no interface drift.
-- Every task that changes code has **Files**, **Interface**, **Error cases** and checkable criteria.
-- The file map covers everything the tasks create, including project setup, copied third-party
-  code, and tests that enforce a contract across files.
-- No criterion needs something a later task builds, or live data the task is not allowed to use.
-- When a task adds a value to a union or enum, search for code that must cover every value
-  (`satisfies Record<`, exhaustive switches, lookup tables keyed by the union, tests that enumerate
-  it) and put those files in that task's **Files**. Missing one leaves the task unable to compile.
-
-State in the handoff that the check was run and what it changed. Call the document a contract, not
-a plan, when talking to the user.
-
 ## Execution handoff
 
-After the check above passes, offer an independent `plan-review`, then two execution choices: subagent-driven
+After saving the plan, offer the same two execution choices `writing-plans` does: subagent-driven
 (fresh subagent per task, two-stage review) or inline (batch execution with checkpoints). Name
 both and let the caller pick. If dispatched with no one able to answer, default to subagent-driven
 and say that's the default taken, rather than pausing for a choice nobody can make.

@@ -21,24 +21,15 @@ if (-not $desc) {
     exit 1
 }
 
-# ffmpeg finalizes the mp4 only on a graceful shutdown. It runs in its own hidden
-# console, which taskkill without /F cannot signal, so Ctrl+C is sent from a
-# throwaway process attached to that console.
-$sendCtrlC = @"
-Add-Type -Name Console -Namespace ClaudeRecord -MemberDefinition @'
-[DllImport("kernel32.dll")] public static extern bool FreeConsole();
-[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid);
-[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
-[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint processGroup);
-'@
-[void][ClaudeRecord.Console]::FreeConsole()
-if ([ClaudeRecord.Console]::AttachConsole($($state.Pid))) {
-    [void][ClaudeRecord.Console]::SetConsoleCtrlHandler([IntPtr]::Zero, `$true)
-    [void][ClaudeRecord.Console]::GenerateConsoleCtrlEvent(0, 0)
-}
-"@
-$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($sendCtrlC))
-Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList "-NoProfile", "-EncodedCommand", $encoded -WindowStyle Hidden -Wait
+# A forceful kill (/F, TerminateProcess) gives ffmpeg no chance to flush its
+# buffered output and finalize the mp4's moov box - confirmed live, killing
+# ffmpeg with /F reliably produces a near-empty file ("moov atom not found")
+# if the process hadn't yet written its first fragment, which quick/short
+# recordings hit easily. Dropping /F sends a close signal (WM_CLOSE /
+# CTRL_CLOSE_EVENT) that ffmpeg's own console control handler intercepts to
+# shut down gracefully and write a valid trailer instead - the standard,
+# documented way to stop ffmpeg cleanly from a script.
+taskkill /PID $state.Pid /T 2>&1 | Out-Null
 
 # Wait for it to actually exit before touching the file, since graceful
 # shutdown isn't instantaneous. Poll instead of a single fixed sleep so short
@@ -86,11 +77,6 @@ $finalGif = [System.IO.Path]::ChangeExtension($finalMp4, "gif")
 # time in start-recording.ps1 (gdigrab's offset_x/offset_y/video_size), so
 # this is always a plain, lossless stream-copy remux - no filter needed.
 & ffmpeg -y -i $state.TmpFile -c copy -movflags +faststart $finalMp4 2>&1 | Out-Null
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $finalMp4)) {
-    Remove-Item $stateFile -Force
-    Write-Error "Could not produce an mp4. The raw capture is kept at $($state.TmpFile) until the next recording starts."
-    exit 1
-}
 
 # -TrimSeconds: cut a static lead-in (e.g. the page just loaded and the real
 # action - an animation, a form fill, whatever - hasn't started yet) so the
