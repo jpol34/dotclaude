@@ -9,44 +9,6 @@ Critique an implementation plan before execution. Run after writing-plans, befor
 
 See `reference.md` for why each directive below is shaped this way and the citation behind it.
 
-## Who reviews
-
-**The session that wrote or helped shape the plan never reviews it.** Reviews come from independent
-reviewers: fresh subagents with no access to the conversation that produced the plan. A fork does
-not qualify, because it inherits that conversation.
-
-**If you were dispatched as a reviewer**, skip this section. Do the review yourself in `report-only`
-mode and do not dispatch anyone.
-
-**Otherwise you are the coordinator:**
-
-1. Dispatch three reviewers in parallel, or fewer if the machine's concurrency limit is lower. Use
-   the `plan-critic` agent where it exists. Each reads the whole plan and leads on one part:
-   - **Executability:** pass 1 (execute it literally) and the interface contract lens.
-   - **Truth:** pass 2 (verify its claims) and the criteria backstop.
-   - **Failure:** pass 3 (break it) and the security, data and operability lenses.
-2. Give each one only: the plan's path, the decision record's path, what the user approved, where
-   the relevant code or sources are, its lead area, and this file's path to follow. Never include
-   your reasoning, your own findings, suspected weak spots, or another reviewer's output.
-3. Wait for all of them before changing the plan. Then check each finding against the code or
-   source yourself, and list any you reject with the evidence, following `receiving-code-review`.
-4. In `apply` mode, make the fixes. If a fix changes an interface, an invariant or an acceptance
-   criterion, have one new reviewer who has not seen the earlier findings review the result.
-   - **Hand the edits to an applier.** For a long plan, give one agent the verified findings list
-     (finding, where, fix) and have it make the edits and append the change-log entry. Keep the
-     plan text out of your own context: check its work by grepping the changed passages.
-   - **Scope later rounds to the change.** From round 3 on, save the plan before applying fixes and
-     give the reviewer that earlier copy's path and the round's change-log entry. Its job is what
-     changed, plus every other place that uses or depends on what changed. It doesn't re-read the
-     rest of the plan from scratch.
-   - **Ask before round 4.** After round 3, don't dispatch automatically. Show the user the
-     blocker count for each round and whether the last round's blockers were structural or
-     leftovers from earlier fixes. Ask through `AskUserQuestion` whether to run another round or
-     move on to building with a per-task code review, and give a recommendation.
-
-If no independent reviewer can be dispatched, say so and stop at NEEDS INPUT. Never present a
-self-review as a review.
-
 ## Inputs to establish first
 
 Establish these from what the caller gave you and from the plan itself. Where one is genuinely absent, state the gap under NEEDS INPUT rather than reviewing against an invented baseline — reviewing without them produces confident noise.
@@ -57,7 +19,7 @@ Establish these from what the caller gave you and from the plan itself. Where on
 
 ## Mode
 
-**`apply`** — the coordinator's mode, never a reviewer's. Once every reviewer has reported, edit the plan to fix blockers and fold in suggestions, then give the verdict. Do not stop to ask. Pause only for a blocker needing information only the user has (a missing credential, an ambiguous business requirement), and only for that question.
+**`apply`** — edit the plan to fix blockers and fold in suggestions, then give the verdict. Do not stop to ask. Pause only for a blocker needing information only the user has (a missing credential, an ambiguous business requirement), and only for that question.
 
 **`report-only`** — used when an orchestrator holds the pen, or when several reviews run concurrently against related files. **Do not call Edit or Write in this mode — report findings only, leave the plan file untouched.** Concurrent writes clobber each other, and an orchestrator with cross-plan context can tell a real defect from a reviewer missing context. Give concrete fixes the caller can apply.
 
@@ -94,8 +56,7 @@ finding lands under one lens, not three at once:
 3. **Operability and rollback.** Observability for the new behaviour, the rollback path, what
    pages someone when this breaks. Ignore feature completeness.
 4. **Interface contract.** Compatibility with existing callers — signatures, return shapes, API
-   contracts. Every new value of a union or enum reaches every place that must cover all values.
-   Ignore internal implementation style.
+   contracts. Ignore internal implementation style.
 
 ## Before a finding becomes a BLOCKER
 
@@ -142,8 +103,7 @@ Claims you could not check, and what would settle them.
 APPROVED / NEEDS CHANGES / NEEDS INPUT, one paragraph.
 ```
 
-In `apply` mode, lead with what you changed, then the verdict. Name how many independent reviewers
-reported, and list the findings you rejected and why.
+In `apply` mode, lead with what you changed, then the verdict.
 
 ## Reviewing a set of plans
 

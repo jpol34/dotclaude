@@ -97,16 +97,3 @@ here appears in the post-split `SKILL.md`; none were dropped.
   `report-only` mode specifically: "Do not call Edit or Write in this mode." This is the same class
   of plan-vs-reality mismatch Task 5 was already flagged to resolve for `grade-change`'s "report
   the verdict only" contradiction — this one simply wasn't named in the plan text.
-
-## Independent reviewers
-
-- **Why the author's session cannot review.** It already believes the reasoning behind the plan, so
-  it reads the intent into gaps that a fresh reader would stop at. Refuting a bare claim (item 8)
-  limits this for one finding, but cannot surface a gap the author never notices.
-- **Why forks do not qualify.** A fork carries the full conversation, including every assumption
-  the plan was built on.
-- **Why reviewers are not told of suspected weak spots.** A reviewer handed a hypothesis tends to
-  confirm it and look less hard elsewhere.
-- **Why three lead areas instead of three identical reviews.** Agreement between reviewers is not
-  evidence. Different lead areas buy coverage, and the coordinator checks each finding on its own.
-- **Why reviewers do not dispatch others.** It would recurse, and exceed the concurrency budget.
