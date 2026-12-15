@@ -101,6 +101,13 @@ Describe 'Get-DesiredSettings' {
         @($d.permissions.allow).Count | Should -Be 41
         ($d.hooks.UserPromptSubmit -is [Collections.IList]) | Should -BeTrue -Because 'one-element arrays must stay arrays'
     }
+
+    It 'home enables the Workshop plugin from the local workshop-live marketplace' {
+        $d = Get-DesiredSettings -Repo $RepoRoot -Profile home
+        $d.enabledPlugins['workshop@workshop'] | Should -BeTrue
+        $d.extraKnownMarketplaces.workshop.source.source | Should -Be 'directory'
+        $d.extraKnownMarketplaces.workshop.source.path | Should -Be 'C:\Users\jorda\projects\workshop-live'
+    }
 }
 
 Describe 'Get-SettingsPlan' {

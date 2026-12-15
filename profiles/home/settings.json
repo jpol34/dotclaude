@@ -89,13 +89,20 @@
     ]
   },
   "enabledPlugins": {
-    "agents-observe@agents-observe": true
+    "agents-observe@agents-observe": true,
+    "workshop@workshop": true
   },
   "extraKnownMarketplaces": {
     "agents-observe": {
       "source": {
         "source": "github",
         "repo": "jpol34/agents-observe"
+      }
+    },
+    "workshop": {
+      "source": {
+        "source": "directory",
+        "path": "C:\\Users\\jorda\\projects\\workshop-live"
       }
     }
   }
