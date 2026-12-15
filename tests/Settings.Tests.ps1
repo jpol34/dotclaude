@@ -97,9 +97,16 @@ Describe 'Get-DesiredSettings' {
         $expected = Merge-Reference $core $homeProfile ''
         $d = Get-DesiredSettings -Repo $RepoRoot -Profile home
         ConvertTo-CanonicalJson $d | Should -Be (ConvertTo-CanonicalJson $expected)
-        @($d.Keys).Count | Should -Be 16
+        @($d.Keys).Count | Should -Be 18
         @($d.permissions.allow).Count | Should -Be 41
         ($d.hooks.UserPromptSubmit -is [Collections.IList]) | Should -BeTrue -Because 'one-element arrays must stay arrays'
+    }
+
+    It 'core turns idle compaction off and sets the auto-compact window' {
+        $core = Get-Content -Raw (Join-Path $RepoRoot 'core' 'settings.json') | ConvertFrom-Json -AsHashtable
+        $core.idleCompaction | Should -BeFalse
+        $core.ContainsKey('idleCompaction') | Should -BeTrue
+        $core.autoCompactWindow | Should -Be 400000
     }
 
     It 'home enables the Workshop plugin from the local workshop-live marketplace' {

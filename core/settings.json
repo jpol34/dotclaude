@@ -26,6 +26,8 @@
     "command": "node \"$HOME/.claude/hooks/context-statusline.cjs\""
   },
   "spinnerTipsEnabled": false,
+  "idleCompaction": false,
+  "autoCompactWindow": 400000,
   "effortLevel": "medium",
   "modelSettings": {
     "claude-fable-5": {
