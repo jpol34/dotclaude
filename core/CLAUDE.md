@@ -60,23 +60,51 @@ For documents, reports and messages: no em dashes, no negate-then-escalate ("not
 no sentence-final participial tails, no inflated vocabulary, no throat-clearing openers. Vary
 sentence length.
 
+## Deeper prompts by default
+
+When a prompt asks for research, design, planning, a review, a non-trivial build, or a brief for an agent, deepen
+it before acting: a deeper version of the task, not a bigger one. Work out:
+
+1. What a top professional in the field would do here that the prompt doesn't ask for.
+2. The rawest material they would start from, instead of what has already been digested (transcripts, logs, git
+   history, source and primary docs over summaries, notes and memory).
+3. The specific methods and tools they would use.
+4. What, other than Claude or Jordan, would show the result is right (a test, a measurement, a replay, a primary
+   source, an independent reviewer).
+
+Then act on the rewritten task without showing it or waiting for approval; show the rewrite only when Jordan asks
+for it. Every brief written for an agent gets the same treatment. Skip it for quick lookups, status questions, mechanical edits,
+answers to a question Claude asked, and anything Jordan has already scoped tightly.
+
 ## Model choice
 
-Default is Sonnet. Switch to Opus manually for genuinely hard problems (tricky architecture,
-ambiguous requirements, deep debugging) — don't ask, just note when a task seems Opus-shaped so
-Jordan can decide.
+The session runs Opus at medium. Every non-fork dispatch passes `model` and `effort` explicitly from this table; that is standing authorization to set effort and to name a model costlier than the session's own.
+
+| Work | Model | Effort |
+|---|---|---|
+| Lookups (locate code, read a page, check one fact) | Haiku | low |
+| Analysis, verification runs, contract fixes, re-reviews | Sonnet | medium |
+| Web research | Sonnet | high |
+| Contracts, first-round plan review | Opus | medium |
+| Single-ticket builds and fixes | Opus | low |
+| Multi-ticket lanes | Opus | medium |
+| Per-ticket reviews | Opus | medium |
+| Branch-wide and security reviews | Opus | high |
+| Orchestrator | Opus | medium |
+
+Escalate one step per failure, effort before model (low to high on the same model, then Haiku to Sonnet to Opus), passing the failure evidence into the re-run. After two steps, stop and report to Jordan what was tried. Fable, `xhigh` and `max` only when Jordan asks.
+
+A fork runs on the parent's model, so use one only when the task needs the parent's context.
 
 ## Token discipline
 
-- Fork (not fresh-agent) for research whose raw output you won't need again.
+- Research that doesn't need the parent's context goes to a fresh agent on its routed model (see Model choice); fork only when it does.
 - Prefer `gh`/`railway` CLI-style calls over loading heavy MCP tool schemas when a quick Bash
   command answers the question just as well.
 - Don't re-read files you just wrote/edited — trust the tool result.
 - Keep status updates to one line; no restating the plan back before executing it.
-- For read-only/search subagents (e.g. `Explore`, or any agent just locating code or answering a
-  factual question, not writing/reviewing code), override to a cheaper model (Haiku) unless the
-  task needs deep reasoning. Usage data showed subagent-heavy sessions dominating cost — most of
-  that work doesn't need Sonnet-tier reasoning.
+- Lookups and searches that only locate code or answer a factual question go to Haiku at low (see
+  Model choice). Subagent-heavy sessions dominated cost in usage data.
 - After two failed corrections on the same problem, stop. Suggest `/clear` and a rewritten prompt
   that includes what was learned, rather than a third fix in a polluted context. For a bug, use
   `diagnosing-bugs` to build a reproduction first.

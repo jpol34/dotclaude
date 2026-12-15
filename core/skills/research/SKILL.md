@@ -21,7 +21,7 @@ Carry the numbered, grouped question list into the final report as its table of 
 3. Dispatch
 Cluster related questions into research agents, aiming for roughly 3-8 clusters scaled to topic breadth — fine enough that each agent has a specific target, coarse enough to parallelize.
 
-Launch them in parallel (a single message with multiple concurrent agent/subagent calls). If your environment supports lightweight forked subagents that inherit context and share a prompt cache, prefer those over spinning up fresh agents, since only the synthesized findings are needed afterward, not the raw search/fetch output. Otherwise, use whatever your environment's standard parallel subagent/task mechanism is.
+Launch them in parallel (a single message with multiple concurrent agent/subagent calls) as fresh agents on Sonnet at high (`model: sonnet`, `effort: high`), since only the synthesized findings are needed afterward, not the raw search/fetch output. A fork runs on the parent's model, so use one only when a cluster needs the parent's context. When a cluster's answer decides an architecture, or its sources conflict on a claim that drives a decision, re-run it on Opus at medium.
 
 Each agent's prompt should:
 - Name its specific question cluster, not the whole topic — a reader of just that prompt should know exactly what to go find.

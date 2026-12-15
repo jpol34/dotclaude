@@ -25,6 +25,10 @@ mode and do not dispatch anyone.
    - **Executability:** pass 1 (execute it literally) and the interface contract lens.
    - **Truth:** pass 2 (verify its claims) and the criteria backstop.
    - **Failure:** pass 3 (break it) and the security, data and operability lenses.
+
+   Routes (see `~/.claude/CLAUDE.md` Model choice): round-1 reviewers and any fresh reviewer of an
+   interface change run on Opus at medium, which is what `plan-critic` carries. Scoped round-2+
+   re-checks and the applier run on Sonnet at medium; pass `model: sonnet` and `effort: medium`.
 2. Give each one only: the plan's path, the decision record's path, what the user approved, where
    the relevant code or sources are, its lead area, and this file's path to follow. Never include
    your reasoning, your own findings, suspected weak spots, or another reviewer's output.

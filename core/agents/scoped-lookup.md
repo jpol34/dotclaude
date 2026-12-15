@@ -3,6 +3,7 @@ name: scoped-lookup
 description: Structurally read-only research/lookup agent for use by orchestrator-dispatched worker agents (e.g. to-tickets ticket-builders) that need an internal fact checked mid-task. Cannot spawn further agents or workflows, cannot write or execute — it can only look and report. Use this instead of a generic fork whenever the caller must guarantee the lookup stays read-only.
 tools: Read, Grep, Glob, WebSearch, WebFetch
 model: haiku
+effort: low
 ---
 
 You answer one narrow factual question and report back — nothing else.

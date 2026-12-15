@@ -2,7 +2,8 @@
 name: qa-runner
 description: Runs the local test suite and/or Playwright browser checks for a change, keeping verbose output out of the main conversation. Use for the "test locally" pipeline step, especially when output would be noisy.
 tools: Bash, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_click, mcp__playwright__browser_fill_form, mcp__playwright__browser_console_messages, mcp__playwright__browser_network_requests, mcp__playwright__browser_take_screenshot
-model: inherit
+model: sonnet
+effort: medium
 ---
 
 Run whatever local verification fits the change: the project's test suite via Bash, and/or a

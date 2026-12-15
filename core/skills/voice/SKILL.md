@@ -51,6 +51,9 @@ With msgraph, dispatch **two Agent-tool calls in a single assistant message** â€
 the same tool block, so they run concurrently. Do not run them one after another; do
 not do the research yourself in the main session.
 
+The agents run on Sonnet at medium (`model: sonnet`, `effort: medium`), the analysis route in
+`~/.claude/CLAUDE.md` Model choice.
+
 Each agent gets a self-contained prompt â€” subagents inherit none of this session's
 history, so every prompt must restate the read-only rule, the tools it may call, what
 to extract, and the exact shape of what to return.
