@@ -245,6 +245,14 @@ AfterAll {
 }
 
 Describe 'dotclaude end to end in a temp ClaudeHome' {
+    # Pester clears the TestDrive at the end of this block, before the file's AfterAll, and enumerates it through
+    # junctions: a file reached through apply's junction into the repo is not in its snapshot, so it would be deleted
+    # from the repo. Unlinking every reparse point here, while the block is still open, keeps the repo out of reach.
+    AfterAll {
+        Get-ChildItem -LiteralPath $TestDrive -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue |
+            Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.Delete() }
+    }
+
     It 'seeds the 15 MCP servers and the repo desires 25 core + 1 home skills' {
         $script:ServerNames.Count | Should -Be 15
         @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'core' 'skills') -Directory).Count | Should -Be 25
@@ -384,6 +392,13 @@ Describe 'dotclaude end to end in a temp ClaudeHome' {
     It 'never changed a real managed path or the repo working tree' {
         $script:CliCalls.Count | Should -Be 0
         (Get-RealManagedSnapshot) -eq $script:RealBefore | Should -BeTrue -Because 'real ~/.claude managed paths and ~/.claude.json mcpServers must not change'
+        ((& git -C $script:RepoRoot status --porcelain --ignored 2>$null) -join "`n") | Should -Be $script:RepoStatusBefore
+    }
+}
+
+Describe 'after the end-to-end run' {
+    It 'left the repo working tree as it was, through TestDrive cleanup' {
+        Test-Path -LiteralPath (Join-Path $script:RepoRoot 'core' 'skills' 'writing-contracts' 'scripts') | Should -BeTrue
         ((& git -C $script:RepoRoot status --porcelain --ignored 2>$null) -join "`n") | Should -Be $script:RepoStatusBefore
     }
 }
