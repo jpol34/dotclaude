@@ -15,8 +15,8 @@ here appears in the post-split `SKILL.md`; none were dropped.
    fixed template.
 4. Carry the question list into the final report as its table of contents.
 5. Cluster questions into roughly 3-8 research agents, scaled to topic breadth.
-6. Launch agents in parallel in a single message; prefer forked/context-sharing subagents when the
-   environment supports them.
+6. Launch agents in parallel in a single message, as fresh agents on Sonnet at high; fork only when
+   a cluster needs the parent's context.
 7. Each agent's prompt must name its specific cluster, use search/fetch tools, prefer primary
    sources, cite what it used, and flag disagreement or low-confidence gaps.
 8. Wait for every agent to report before stating any finding.
@@ -37,9 +37,10 @@ here appears in the post-split `SKILL.md`; none were dropped.
   `[doc: research doc 1A1]` One agent per question is too fine to be worth the dispatch overhead;
   one agent for the whole topic cannot search breadth-first. The 3-8 range is an authoring judgment
   scaled to typical topic breadth, not a measured optimum.
-- **Why prefer forked subagents (item 6).** Only the synthesized findings matter afterward, not the
-  raw search/fetch transcript each agent produces; a fork that shares context and prompt cache is
-  cheaper than a fresh agent for that shape of work.
+- **Why fresh Sonnet agents at high (item 6).** Only the synthesized findings matter afterward, not
+  the raw search/fetch transcript each agent produces. A fork runs on the parent's model, which is
+  the costlier tier, and web research does not need the parent's context. The routing table in
+  `~/.claude/CLAUDE.md` puts web research on Sonnet at high.
 - **Why wait for every agent before stating findings (item 8).** Stating a finding before all
   agents report is a guess dressed as a result — exactly the thing synthesis exists to avoid.
 - **Why flag single-weak-source findings instead of presenting them as settled (item 9).** A report

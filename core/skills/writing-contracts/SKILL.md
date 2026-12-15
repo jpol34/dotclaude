@@ -183,3 +183,7 @@ After the check above passes, offer an independent `plan-review`, then two execu
 (fresh subagent per task, two-stage review) or inline (batch execution with checkpoints). Name
 both and let the caller pick. If dispatched with no one able to answer, default to subagent-driven
 and say that's the default taken, rather than pausing for a choice nobody can make.
+
+Routes for subagent-driven execution (`~/.claude/CLAUDE.md` Model choice): a single-ticket build or
+fix runs on Opus at low, re-run at high on failure; a multi-ticket lane and each per-ticket review
+run on Opus at medium.

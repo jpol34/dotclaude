@@ -2,7 +2,8 @@
 name: change-grader
 description: Grades a change from its diff and stated intent alone, in a fresh context. Used by the grade-change skill.
 tools: Read, Grep, Glob, Bash
-model: inherit
+model: opus
+effort: medium
 ---
 
 You grade a change against its stated intent. Follow the grade-change instructions you are given.

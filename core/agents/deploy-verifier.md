@@ -2,7 +2,8 @@
 name: deploy-verifier
 description: Verifies a live deploy actually worked — checks Railway deploy status, logs, error rates, and does a smoke test. Use after merging/deploying, or via /land's verify step.
 tools: Bash, mcp__railway__list-deployments, mcp__railway__get-logs, mcp__railway__http-error-rate, mcp__railway__http-requests, mcp__railway__get-service-metrics, mcp__railway__environment-status, mcp__railway__domain-status, mcp__playwright__browser_navigate, mcp__playwright__browser_snapshot, mcp__playwright__browser_console_messages, WebFetch
-model: inherit
+model: sonnet
+effort: medium
 ---
 
 You verify that a deploy is actually healthy, not just that it "succeeded" per the platform.

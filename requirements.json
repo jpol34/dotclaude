@@ -1,7 +1,7 @@
 {
   "default": { "skill": "2.0.20", "agent": "1.0.60", "command": "1.0.0", "hook": "1.0.0", "setting": "1.0.0", "mcp": "1.0.0" },
   "skillFrontmatter": { "name": "2.0.20", "description": "2.0.20", "allowed-tools": "2.0.74", "context": "2.1.0", "agent": "2.1.0", "hooks": "2.1.0", "user-invocable": "2.1.0", "effort": "2.1.80", "disable-model-invocation": "2.1.110", "disallowed-tools": "2.1.152", "background": "2.1.0", "shell": "2.1.84" },
-  "agentFrontmatter": { "name": "1.0.60", "description": "1.0.60", "tools": "1.0.60", "model": "1.0.64", "disallowedTools": "2.0.30", "permissionMode": "2.0.43", "skills": "2.0.43", "memory": "2.1.33", "hooks": "2.1.0", "initialPrompt": "2.1.83" },
+  "agentFrontmatter": { "name": "1.0.60", "description": "1.0.60", "tools": "1.0.60", "model": "1.0.64", "effort": "2.1.80", "disallowedTools": "2.0.30", "permissionMode": "2.0.43", "skills": "2.0.43", "memory": "2.1.33", "hooks": "2.1.0", "initialPrompt": "2.1.83" },
   "settings": { "hooks": "1.0.38", "statusLine": "1.0.71", "spinnerTipsEnabled": "1.0.112", "enabledPlugins": "2.0.12", "extraKnownMarketplaces": "2.0.12", "tui": "2.1.110", "autoMode": "2.1.111", "permissions/defaultMode": "2.1.111", "modelSettings": "2.1.251" },
   "hookEvents": { "PreToolUse": "1.0.38", "PostToolUse": "1.0.38", "Stop": "1.0.38", "SubagentStop": "1.0.41", "PreCompact": "1.0.48", "UserPromptSubmit": "1.0.54", "SessionStart": "1.0.62" },
   "items": { "skill:grade-change": "2.1.152" }
