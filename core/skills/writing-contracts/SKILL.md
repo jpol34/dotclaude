@@ -31,6 +31,24 @@ affordance, a schema and its migration, a type and its serializer); copying only
 happened to open first produces a file map that is complete relative to what you read, not relative
 to what "same as X" actually requires.
 
+## Verify before it goes in a checkbox
+
+Two facts are cheap to check and expensive to get wrong once a checkbox is written from them —
+check both before finalizing, don't carry them over from memory or convention:
+
+- **The actual test command.** Grep the touched package's `package.json` for `scripts.test` (or the
+  equivalent in another ecosystem) before writing any test command into an acceptance criterion.
+  Different packages in the same repo can use different runners (vitest vs. jest vs. a framework's
+  own test script) — a command that looks like a safe convention from elsewhere in the same repo can
+  still be wrong for this package, and a subagent dispatched with it fails before touching the real
+  work.
+- **Hidden consumers of a type being extended.** When a task's Interface adds a variant to an
+  existing shared union/enum, grep the whole repo for exhaustiveness guards over that type
+  (`assertNever`, a `switch` with a `default` case asserting `never`, equivalent patterns in other
+  languages) before finalizing the file map — not just the obvious producer/consumer sites. A
+  non-obvious switch elsewhere that must now handle the new variant is a real file the plan touches,
+  even if it's only ever a one-line no-op case.
+
 ## Tasks are contracts, not code
 
 Each task states, in place of a function body:
