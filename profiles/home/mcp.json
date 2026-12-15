@@ -32,14 +32,14 @@
     "url": "https://mcp.getrunpod.io/"
   },
   "twilio": {
-    "command": "npx",
+    "type": "stdio",
+    "command": "pwsh",
     "args": [
-      "-y",
-      "@twilio-alpha/mcp",
-      "{{strongbox:mcp.twilio.credentials}}",
-      "--services",
-      "twilio_api_v2010,twilio_messaging_v1,twilio_voice_v1,twilio_trusthub_v1"
-    ]
+      "-NoProfile",
+      "-File",
+      "C:/Users/jorda/.claude/mcp/twilio-mcp.ps1"
+    ],
+    "env": {}
   },
   "jordanbot": {
     "type": "stdio",
