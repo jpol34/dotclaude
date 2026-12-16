@@ -2,41 +2,47 @@
 
 ## The pipeline
 
-1. **Discuss** — talk through the goal before planning. If the idea is still loose (no worked-out
-   shape yet), run `/grill` first to sharpen it through an interview rather than jumping
-   straight to plan mode on a vague ask.
-2. **Plan** — use plan mode for anything non-trivial. Any credential a plan needs is sourced via
-   Strongbox (see Secrets below), never embedded in the plan or requested from Jordan directly. As
-   soon as the plan is approved (`ExitPlanMode` returns), immediately continue into `/plan-review`
-   — don't wait to be asked.
-3. **Adversarial review** — `/plan-review` on the plan. Don't skip this even when the plan feels
-   obviously right; that's exactly when assumptions go unchecked. The review also checks Secrets
-   and comment/documentation discipline. If the settled plan spans multiple sessions or parallel
-   worktrees, ask Jordan to run `/to-tickets` (user-invoked only) before building.
+When the Workshop plugin is installed (`canvas` runs), the main chat is the master and Jordan
+approves contracts and answers the decision queue. Without it, the Workshop parts of steps 6 to 8
+and 11 don't apply: build in a worktree, test locally, and run `/land` for the PR, merge, deploy and
+verify steps.
 
-   `/to-tickets` on this machine: skip its approval quiz and build every ticket without check-ins;
-   review each ticket with `/code-review`; ignore its "TR" references; give workers the ticket
-   files' absolute paths, since ignored files are absent from worktrees. Before it or `/grilling`
-   writes under `docs/superpowers/plans/`, make sure the repo ignores that path
+1. **Goal**: talk through the goal before planning anything.
+2. **Research** (`/research`) when the ground is unknown.
+3. **Interview** (`/interview`) when the shape is still loose, rather than planning on a vague ask.
+4. **Contract** (`/contract`): the plan form for anything non-trivial. Any credential a contract
+   needs is sourced via Strongbox (see Secrets below),
+   never embedded in the contract or requested from Jordan directly. Before an interview or a
+   contract writes under `docs/superpowers/plans/`, make sure the repo ignores that path
    (`.git/info/exclude`).
+5. **Review** (`/plan-review`) straight after the contract is written, without waiting to be asked,
+   then Jordan's approval. Don't skip this even when the contract feels obviously right; that's
+   exactly when assumptions go unchecked. The review also checks Secrets and comment/documentation
+   discipline.
+6. **Canvas** (Workshop): `canvas load <contract>` puts the approved contract's tasks on the
+   project's Canvas, and the master runs `/workshop:master`. A project with no Workshop profile gets
+   one from `canvas init`.
+7. **Build** in a worktree (`EnterWorktree`) when the change is substantial or a parallel session
+   might also be active. With Workshop, build from the frontier in background agents, each task in
+   its own worktree. Review is risk-tiered: a task touching security, hooks, data or schema, or
+   anything irreversible is reviewed when it finishes; the rest are reviewed at lane end in batches
+   of about 400 changed lines. Tests are real runs (`run` skill), not just type-checks. Use
+   Playwright MCP for browser flows, chrome-devtools MCP for console/network/perf debugging.
+8. **Merge.** With Workshop, the Gate runs the project's full check on each batch of landed tasks,
+   and the master merges and pushes the tested SHA. Where the project merges through pull requests,
+   the PR is opened before that merge. A PR goes
+   via `gh` CLI or the `github` MCP (hosted, no Docker); either is fine, `gh` is often
+   lower-overhead for simple calls.
+   Use `/code-review` before opening the PR if the diff is large or risky.
+9. **Deploy** (with Workshop, per the profile's `deploy` setting) through whatever deploy mechanism
+   the project actually has (an MCP server, a CLI, a dashboard); don't assume one that isn't connected on this machine.
+10. **Verify live**: smoke test the deployed app, check logs and error-rate metrics for regressions
+    through whatever monitoring this project/machine actually has connected.
+11. **Lessons** (Workshop) at each phase end: the retro over the lessons log.
+12. **Clean up** worktrees once merged and verified. Don't leave stale worktrees around.
 
-   Plan mode is the default for planning; use `writing-contracts` only when asked.
-4. **Build** in a worktree (`EnterWorktree`) when the change is substantial or a parallel session
-   might also be active — cap at 2-3 concurrent worktrees, more than that outstrips review capacity.
-   When working off `/to-tickets` output, build the frontier (tickets whose blockers are done).
-5. **Test locally** — real runs (`run` skill), not just type-checks. Use Playwright MCP for
-   browser flows, chrome-devtools MCP for console/network/perf debugging.
-6. **PR** via `gh` CLI or the `github` MCP (hosted, no Docker) — either is fine, `gh` is often
-   lower-overhead for simple calls. Use `/code-review` before opening the PR if the diff is large
-   or risky.
-7. **Merge → CI/CD → deploy.** Use whatever deploy mechanism the project actually has (an MCP
-   server, a CLI, a dashboard) — don't assume one that isn't connected on this machine.
-8. **Verify live** — smoke test the deployed app, check logs and error-rate metrics for
-   regressions through whatever monitoring this project/machine actually has connected.
-9. **Clean up** — `ExitWorktree` once merged and verified. Don't leave stale worktrees around.
-
-Run `/land` to get a checklist-driven walk through steps 6-9 instead of re-deriving the sequence
-each time.
+Run `/land` for a checklist-driven walk through the PR and deploy steps instead of re-deriving the
+sequence each time.
 
 ## Comment and documentation discipline
 
@@ -175,54 +181,59 @@ When compacting, preserve: code changes made, test results, exact next step, dec
 
 ## Multi-agent orchestration policy
 
-Applies to any skill or workflow that dispatches multiple worker agents in parallel (`to-tickets`,
-future orchestrator-style skills) — not just a single ad hoc subagent call.
+Applies to Workshop and to any skill or workflow that dispatches multiple worker agents in parallel,
+not just a single ad hoc subagent call.
 
-- **Concurrency budget is config, not a hardcoded number.** Size it from `RAM_GB` (set per
+- **Concurrency budget is config, not a hardcoded number.** The cap is the Workshop profile's
+  `cap`, else sized from `RAM_GB` (set per
   machine in `dotclaude-local/CLAUDE.md`) and the weight of the workers:
-  - **Heavy workers** — an agent plus its own dev server, build, or test process:
+  - **Heavy workers**: an agent plus its own dev server, build, or test process:
     `cap = floor((RAM_GB - 4) / 4)`, reserving 4GB headroom for the OS/other sessions and
-    budgeting ~4GB each — e.g. at `RAM_GB: 16` that's **3**.
-  - **Light workers** — read-only research, web search/fetch, code review, `scoped-lookup`:
-    `cap = floor((RAM_GB - 4) / 2)`, budgeting ~2GB each — e.g. at `RAM_GB: 16` that's **6**.
+    budgeting ~4GB each, e.g. at `RAM_GB: 16` that's **3**.
+  - **Light workers**: read-only research, web search/fetch, code review, `scoped-lookup`:
+    `cap = floor((RAM_GB - 4) / 2)`, budgeting ~2GB each, e.g. at `RAM_GB: 16` that's **6**.
 
   **Mixed fleets are budgeted at the heavy rate.** Any worker that can build, test, or boot a
   server counts as heavy; if one is in flight, stay under the heavy cap.
 
   Update `RAM_GB` after a hardware change; both caps follow automatically. Don't restate the
-  resulting number as a bare literal in a skill — reference the formula and current `RAM_GB`.
+  resulting number as a bare literal in a skill; reference the formula and current `RAM_GB`.
 - **One shared budget, not one per nesting level.** A worker agent's own nested spawns (forks,
-  scoped lookups) draw from the same cap as top-level workers — a child never gets its own
-  separate allowance. The orchestrator tracks the live in-flight count (top-level + nested) in
-  whatever status file it already persists, and won't dispatch past the cap.
+  scoped lookups) draw from the same cap as top-level workers; a child never gets its own
+  separate allowance. In a Workshop project the dispatch hook counts every pending and running
+  claim, top-level and nested, and denies a dispatch past the cap.
 - **Scope every reviewer.** A reviewer asked to find problems always finds something. Each
   reviewer prompt names what to look for and what to skip (style, naming, speculative
   hardening, nits outside the change). Findings are checked against the code before anything
   changes (`receiving-code-review`).
 - **Reports to the coordinator are short.** Every dispatch prompt caps the agent's report at about
-  200 words; detail goes in a file and the report gives its path. Long reports are what push an
-  orchestrating chat into repeated compaction.
+  200 words; detail goes in a file and the report gives its path. Every report ends with the
+  Lessons footer: a `Lessons:` line followed by 2 to 4 friction points, or `Lessons: none`.
+  Long reports are what push an orchestrating chat into repeated compaction.
 - **Builder reports are claims, not evidence.** Before accepting a worker's "done", look at its
-  commit or diff and the test output (`verification-before-completion`).
+  commit or diff and the test output (`verification-before-completion`). The Canvas refuses
+  `built`, `landed` and `done` without evidence checked against git.
 - **Internal read-only lookups use `scoped-lookup`, not a generic fork.** A worker agent that
   needs to check an internal fact mid-task (verify something in the codebase, look something up)
-  dispatches the `scoped-lookup` agent (`~/.claude/agents/scoped-lookup.md`) — it has no
-  `Agent`/`Workflow`/`Bash`/`Edit`/`Write` access, so it structurally cannot escalate into further
-  action. A generic `fork` inherits the full toolset and can act as a complete agent, which is the
+  dispatches the `scoped-lookup` agent (`~/.claude/agents/scoped-lookup.md`), the only agent a
+  worker may start. It has no `Agent`/`Workflow`/`Bash`/`Edit`/`Write` access, so it
+  structurally cannot escalate into further action. A generic `fork` inherits the full toolset
+  and can act as a complete agent, which is the
   wrong shape for a lookup that's supposed to stay read-only.
 - **Workers don't launch `Workflow`.** A dispatched worker agent must not call the `Workflow` tool
-  itself — fanning out a whole multi-agent workflow from inside a single unit of work is an
+  itself: fanning out a whole multi-agent workflow from inside a single unit of work is an
   orchestrator-level decision, not something a worker escalates into on its own.
 - **Per-worker dependency isolation.** A worker building in its own worktree creates its own
-  venv/`node_modules` scoped to that worktree's path — never points at or reuses a shared/absolute
-  path outside it. A shared package-manager cache (pip/uv cache dir, npm/pnpm/yarn store) is safe
+  venv/`node_modules` scoped to that worktree's path, never pointing at or reusing a
+  shared/absolute path outside it.
+  A shared package-manager cache (pip/uv cache dir, npm/pnpm/yarn store) is safe
   to reuse across workers since those are built for concurrent access; the venv/`node_modules`
   themselves are not.
-- **Visibility is pull-when-wanted, push-on-landing — no custom dashboard by default.**
-  Task-notifications already push a message when a dispatched agent finishes; an orchestrator
-  regenerating and posting its status table on each landing rides that same mechanism. For a
-  glance at what's in flight right now, use native Agent View (`/bg`) rather than asking Claude
-  for a status update or building a bespoke dashboard.
+- **Visibility is pull-when-wanted, push-on-landing, with no custom dashboard.**
+  Task-notifications already push a message when a dispatched agent finishes. The Canvas page
+  (`canvas render`) is regenerated at each landing. For a glance at what's in flight right now,
+  use native Agent View (`/bg`) rather than asking Claude for a status update or building a
+  bespoke dashboard. A decision that needs Jordan is pushed to him as a notification.
 
 ## Secrets
 

@@ -47,6 +47,11 @@ so prefer waiting for agents to land before writing the note.
 - **Unverified:** claims the next session should not treat as fact (guesses, untested
   assumptions, checks skipped). Keep these apart from verified state.
 
+In a Workshop project (`canvas status` succeeds), the Canvas already holds the in-flight claims,
+decisions, standing orders and frontier. The note points at the Canvas paths `canvas summary`
+prints and adds only what the Canvas can't hold (goal, read-first files, unverified claims, chat
+rules not yet recorded as orders). It copies no in-flight table and no decision list.
+
 ## Rules
 
 - Keep it short: a pickup note, not a transcript. Aim for under ~120 lines; the linked files carry
