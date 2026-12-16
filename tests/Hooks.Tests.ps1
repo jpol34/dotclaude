@@ -43,3 +43,40 @@ Describe 'context-compact-check hook' {
         $o.hookSpecificOutput.additionalContext | Should -Not -BeLike '*/compact*'
     }
 }
+
+Describe 'piped-git-guard hook' {
+    BeforeAll {
+        $script:GitGuard = Join-Path $RepoRoot 'core' 'hooks' 'piped-git-guard.cjs'
+        function Invoke-GitGuard([string]$Command) {
+            $payload = @{ tool_name = 'Bash'; tool_input = @{ command = $Command } } | ConvertTo-Json -Compress
+            $err = $payload | & node $script:GitGuard 2>&1
+            [pscustomobject]@{ Code = $LASTEXITCODE; Err = ($err -join "`n") }
+        }
+    }
+
+    It 'refuses <Command>' -ForEach @(
+        @{ Command = 'git merge feature | tail -5' }
+        @{ Command = 'git rebase main 2>&1 | head' }
+        @{ Command = 'cd repo && git push origin main | cat' }
+        @{ Command = 'git -C ../x pull --ff-only | Select-Object -Last 3' }
+        @{ Command = 'git worktree remove ../wt 2>&1 | Out-Null' }
+    ) {
+        $r = Invoke-GitGuard $Command
+        $r.Code | Should -Be 2
+        $r.Err | Should -BeLike '*piped-git-guard*'
+        @($r.Err -split "`n").Count | Should -Be 1
+    }
+
+    It 'allows <Command>' -ForEach @(
+        @{ Command = 'git merge feature; echo $?' }
+        @{ Command = 'git merge feature 2>&1' }
+        @{ Command = 'git log --oneline | head' }
+        @{ Command = 'git push origin main || echo failed' }
+        @{ Command = 'git status --short && git diff | cat' }
+        @{ Command = 'echo merge | grep push' }
+    ) {
+        $r = Invoke-GitGuard $Command
+        $r.Code | Should -Be 0
+        $r.Err | Should -BeNullOrEmpty
+    }
+}
