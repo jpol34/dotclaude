@@ -1,6 +1,6 @@
 ---
 name: voice
-description: Draft an email or Teams reply in Jordan's own writing voice, using a cached profile built read-only from his own sent messages via the msgraph MCP server. Reads and drafts only — never sends, replies, forwards, or saves a draft. Use for "/voice", "draft a reply in my voice", "write this email so it doesn't sound like AI", "respond to this Teams message as me", or any request to write a message that should read as Jordan wrote it. `/voice --refresh` rebuilds the profile from scratch.
+description: Draft an email or Teams reply in Jordan's own writing voice, using a cached profile built read-only from his own sent messages via a mail connector (msgraph or Gmail). Reads and drafts only — never sends, replies, forwards, or saves a draft. Use for "/voice", "draft a reply in my voice", "write this email so it doesn't sound like AI", "respond to this Teams message as me", or any request to write a message that should read as Jordan wrote it. `/voice --refresh` rebuilds the profile from scratch.
 ---
 
 # voice — draft as Jordan, never send
@@ -13,19 +13,19 @@ context — the thread, the message, or a description of what to say.
 ## Never send
 
 This skill reads. It never writes to the mailbox, to a chat, or to the calendar — not
-on request, not as a convenience, not "just as a draft." In **every** phase, in the
-main session **and in every subagent it dispatches**, these tools are forbidden:
+on request, not as a convenience, not "just as a draft." **Saving to Drafts counts as
+sending.**
 
-`mcp__msgraph__send_email`, `mcp__msgraph__reply_email`, `mcp__msgraph__forward_email`,
-`mcp__msgraph__draft_email`, `mcp__msgraph__create_event`, `mcp__msgraph__respond_to_event`.
+The rule is an allow-list. In **every** phase, in the main session **and in every
+subagent it dispatches**, the only mail, chat or calendar tools permitted are those of
+the connector in use, below. Every other tool of those services is forbidden.
 
-**Saving to Drafts counts as sending for this rule** — `draft_email` is banned exactly
-as hard as `send_email`.
+| Connector | Permitted tools |
+|---|---|
+| msgraph | `mcp__msgraph__whoami`, `mcp__msgraph__search_email`, `mcp__msgraph__get_email`, `mcp__msgraph__search_teams_messages`, `mcp__msgraph__get_chat_message`, `mcp__msgraph__resolve_person` |
+| Gmail | `mcp__claude_ai_Gmail__search_threads`, `mcp__claude_ai_Gmail__get_thread`, `mcp__claude_ai_Gmail__get_message` |
 
-The only msgraph tools permitted anywhere in this skill: `mcp__msgraph__whoami`,
-`mcp__msgraph__search_email`, `mcp__msgraph__get_email`,
-`mcp__msgraph__search_teams_messages`, `mcp__msgraph__get_chat_message`,
-`mcp__msgraph__resolve_person`.
+Use msgraph when it is available, otherwise Gmail.
 
 If the user asks this skill to send, reply, or save what it drafted: refuse, hand back
 the text, and say they send it themselves. Output leaves this skill as plain text in
@@ -34,7 +34,7 @@ per-invocation preference — it is not overridable by the user mid-run.
 
 ## The profile
 
-Cache path: `C:\Users\jordanp\.claude\skills\voice\references\voice-profile.md`.
+Cache path: `~/.claude/voice-profile.md`.
 
 Read it first. **Missing → run Building the profile, then draft. Present → skip
 straight to Drafting**, unless `--refresh` was passed, which forces a rebuild and
@@ -47,7 +47,7 @@ that too and treat the draft as a first approximation.
 
 ## Building the profile
 
-Dispatch **two Agent-tool calls in a single assistant message** — both invocations in
+With msgraph, dispatch **two Agent-tool calls in a single assistant message** — both invocations in
 the same tool block, so they run concurrently. Do not run them one after another; do
 not do the research yourself in the main session.
 
@@ -61,6 +61,13 @@ to extract, and the exact shape of what to return.
 **Neither agent writes any file.** Each returns its findings as its final message;
 this session merges both and writes `voice-profile.md` once. Two agents writing the
 same file would race and one would be lost.
+
+With Gmail there is no chat channel: dispatch Agent A only, record chat under `Gaps`,
+and give it this tool list in place of the msgraph one: "you may call only
+mcp__claude_ai_Gmail__search_threads, mcp__claude_ai_Gmail__get_thread and
+mcp__claude_ai_Gmail__get_message; every other Gmail or Calendar tool is forbidden."
+Replace steps 1-3's lookup with a `search_threads` query of `in:sent`, then read only the
+messages the user wrote.
 
 **Agent A prompt (email):**
 
@@ -103,7 +110,7 @@ and record the failure under `Gaps`.
 ## Merging into the profile file
 
 Merge both returns into one file at
-`C:\Users\jordanp\.claude\skills\voice\references\voice-profile.md` using the template
+`~/.claude/voice-profile.md` using the template
 below. Do not concatenate the two agent outputs — reconcile them: where email and chat
 agree, state the trait once under a shared heading; where they differ, that
 difference *is* the register split and belongs in `Register split`. Drop any fragment
@@ -119,7 +126,7 @@ Generated: YYYY-MM-DD
 Email sample: N messages, <earliest date>-<latest date>
 Chat sample: N messages, <earliest date>-<latest date>
 Sample quality: <ok | THIN - <channel> had only N usable messages, treat drafts as approximate>
-Source: msgraph MCP, read-only (whoami, search_email, get_email, search_teams_messages, get_chat_message)
+Source: <msgraph | Gmail>, read-only
 
 ## Email — mechanics
 ## Email — moves
@@ -150,7 +157,7 @@ Pick the register from the channel: email context → email profile; Teams/chat 
 profile's `Do`, and check the result against `Don't` before running the AI-ism check
 below.
 
-**Do not call any msgraph tool in this phase** — not to look up the thread, not to
+**Do not call any mail, chat or calendar tool in this phase** — not to look up the thread, not to
 check the recipient, and above all not to send, reply, forward, or save. If the user
 says "great, send it," the answer is that this skill does not send; give them the
 text.
@@ -184,6 +191,6 @@ profile: <date generated> · <email N / chat N> · <register used> · prose rule
 One trailing metadata line so the user can tell which register was applied and how fresh
 the profile is, without it polluting the copyable text.
 
-**Not for:** sending, replying, forwarding, or saving drafts to Outlook (never, in any
+**Not for:** sending, replying, forwarding, or saving drafts (never, in any
 mode); calendar invites or RSVPs; profiling anyone other than Jordan; or rewriting
 someone else's message into his voice for attribution.

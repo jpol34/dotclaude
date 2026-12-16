@@ -1,31 +1,75 @@
 ---
 name: handoff
-description: Use when ending a work session or switching context — captures branch state, exact next step, decisions made, and anything deferred so the next session picks up without reading docs
+description: Use when ending a work session, switching context, or before /clear on a long session — writes a cold-start pickup note (goal, state, in-flight work, exact next step, decisions, standing rules, read-first files) so a fresh session with no chat history can resume correctly
 ---
 
 # Handoff
 
-Capture session state before stepping away. Produces a compact pickup note.
+Write a note that lets a fresh session, with no access to this conversation, resume the work
+correctly. The reader is the next Claude session first, Jordan second.
 
 ## Run First
+
+In each repo the work touched (skip any that is not a git repo, and say so in the note):
 
 ```powershell
 git branch --show-current
 git log --oneline -5
 git status --short
+git worktree list
 ```
+
+Also list anything still running that this session started: background agents, shells, dev
+servers, sweeps. Each one is either finished before the handoff, stopped by its own id, or recorded
+as in flight with how to check on it. A new session cannot receive an old session's agent reports,
+so prefer waiting for agents to land before writing the note.
 
 ## State to Capture
 
-- **Branch / PR:** branch name + PR number/URL if open
-- **Last completed:** specific — cluster, tool, file, commit
-- **Exact next step:** specific enough that no docs need reading (e.g. "start `twilio_get_campaign_status` seed: run integration test against live API first, check bench baseline after")
-- **Decisions made this session:** non-obvious choices and the one-line reason (these vanish otherwise)
-- **Set aside:** anything explicitly deferred and why — include the word "set aside" so future sessions can grep
-- **Open questions:** unresolved items the next session should know about
+- **Goal:** one or two lines on what the project is for and what this stretch of work is building.
+  Enough that the next session does not optimize for the wrong thing.
+- **Read first:** absolute paths of the durable files that hold the detail (plan or contract,
+  decision register, status file, worker rules, research). Link them; do not copy their contents.
+  Name the order to read them in.
+- **Where things stand:** repos, branches, last commit, open PRs, worktrees, uncommitted changes
+  (say whose they are and whether to keep them).
+- **Last completed:** specific. Task, file, commit, check that passed.
+- **In flight:** anything started and not landed, with how to check on it.
+- **Exact next step:** specific enough that no docs need reading to start (e.g. "dispatch a builder
+  for M1 per the contract; gate with `fp-gate.sh <branch>`").
+- **Decisions made this session:** non-obvious choices with a one-line reason. Point to the
+  register row if one exists instead of restating it.
+- **Standing rules from the user:** constraints given in chat that are not already in CLAUDE.md or
+  memory (spending limits, approval rules, "don't restart X"). These vanish otherwise.
+- **Set aside:** anything explicitly deferred, why, and until when. Use the words "set aside" so
+  future sessions can grep.
+- **Open questions:** unresolved items, and whose call each one is.
+- **Unverified:** claims the next session should not treat as fact (guesses, untested
+  assumptions, checks skipped). Keep these apart from verified state.
+
+## Rules
+
+- Keep it short: a pickup note, not a transcript. Aim for under ~120 lines; the linked files carry
+  the depth.
+- No secrets and no personal details (names, emails, addresses). Name Strongbox secrets by name,
+  never by value.
+- It is a forward-planning file, so describing next steps is fine. Do not narrate the session's
+  history beyond what the next step needs.
+- Follow the prose rules in CLAUDE.md.
 
 ## Output
 
-Write to wherever the project already keeps handoffs, matching the existing filenames rather than inventing a scheme. In `relay` that is `docs/dev-setup/handoff-<topic>-YYYY-MM-DD.md`. Elsewhere, look for a sibling of the project's other working docs before falling back to the repo root. Update the relevant project memory entry if state has meaningfully changed.
+Write to wherever the project already keeps handoffs, matching the existing filenames rather than
+inventing a scheme. In `relay` that is `docs/dev-setup/handoff-<topic>-YYYY-MM-DD.md`. Elsewhere,
+look for a sibling of the project's other working docs (e.g. a plan's folder under
+`docs/superpowers/plans/`) before falling back to the repo root. If a project status file exists,
+update it to point at the handoff. Update the relevant project memory entry if state has
+meaningfully changed.
 
-Paste a condensed version as a final message so Jordan can confirm accuracy before closing.
+End with:
+
+1. A condensed version of the note so Jordan can confirm it before closing.
+2. A one-line resume prompt Jordan can paste into the new session, naming the handoff's absolute
+   path, e.g. `Read C:\...\handoff-footprint-2026-12-12.md and continue from its next step.`
+3. If the session was long or hit repeated friction, a one-line suggestion to run `/retro` before
+   closing it, while the transcript is still the current session.

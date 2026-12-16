@@ -100,6 +100,10 @@ worktree-slot suggestion. Dispatch every currently-unblocked ticket up to the ca
 (parallel `Agent` calls in a single message), don't drip them in one at a time; anything beyond
 the cap queues and dispatches as a slot frees up.
 
+**Report size:** every dispatch prompt caps the agent's report to the orchestrator at about 200
+words. Detail goes in a file, and the report gives its path. Verbose reports fill the
+orchestrator's context and force repeated compactions.
+
 **Dependency isolation per worktree:** each ticket-agent creates its own venv/`node_modules`
 scoped to its own worktree path — never reuse or point at a shared/absolute-path environment
 outside it. Sharing a mutable venv/`node_modules` across concurrently-building tickets risks one
@@ -132,6 +136,10 @@ Exceptions that stop an agent and escalate to the orchestrator instead of resolv
   looping. The orchestrator then surfaces it to the user rather than retrying indefinitely or
   quietly dropping the ticket.
 
+**Before accepting a ticket agent's "done"**, verify it yourself per
+`verification-before-completion`: read the branch's diff or commit and the test output against the
+ticket's acceptance criteria. The agent's report alone never marks a ticket done.
+
 **As each ticket lands** (merged and deploy-verified):
 
 1. Mark it done in the persisted ticket state (see below) and recompute the frontier — any ticket
@@ -140,6 +148,10 @@ Exceptions that stop an agent and escalate to the orchestrator instead of resolv
    cap (checking the persisted in-flight count first — see below).
 3. Regenerate and post the ticket status table (title, status: done/in-progress/blocked/flagged,
    blocked by) so progress stays visible after every landing, not just at the start and end.
+4. Stop the landed ticket's builder and reviewer agents by id. A finished agent left open keeps
+   holding a slot and can sit idle for days.
+5. Compare what has been dispatched against what has reported. A ticket marked in-progress whose
+   agent never reported may never have started; re-check it and re-dispatch if needed.
 
 **Persist orchestration state to a file**, not just chat: keep a running `TICKETS.md` alongside the
 per-ticket files in `docs/superpowers/plans/<plan-name>-tickets/`, with the same table, updated at
@@ -150,8 +162,13 @@ never dispatch past the cap. This file, combined with the branch and PR state, i
 context compaction or session restart mid-run doesn't lose track of what's done, in-flight, or
 flagged.
 
+At each phase boundary, write a handoff (`handoff` skill) and suggest the user continue in a fresh
+session. Repeated compaction degrades the orchestrator's grasp of the run; a fresh session that
+reads the handoff and `TICKETS.md` starts clean.
+
 Repeat until every ticket is done. Review each ticket's work before the PR exists by dispatching a
 code-review subagent against the working diff. The `/code-review` skill is PR-scoped (it reads a
 pull request through `gh pr diff` and has no filesystem access), so it is the wrong tool at this
 point in the cycle. Use it after the PR is open, if at all. Never batch review across tickets or
-defer it until several have landed.
+defer it until several have landed. Apply the review's findings per `receiving-code-review`:
+verify each against the code, fix the real ones, and list the rejected ones with evidence.

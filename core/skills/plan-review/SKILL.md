@@ -61,7 +61,7 @@ Establish these from what the caller gave you and from the plan itself. Where on
 
 ## Mode
 
-**`apply`** — edit the plan to fix blockers and fold in suggestions, then give the verdict. Do not stop to ask. Pause only for a blocker needing information only the user has (a missing credential, an ambiguous business requirement), and only for that question.
+**`apply`** — the coordinator's mode, never a reviewer's. Once every reviewer has reported, edit the plan to fix blockers and fold in suggestions, then give the verdict. Do not stop to ask. Pause only for a blocker needing information only the user has (a missing credential, an ambiguous business requirement), and only for that question.
 
 **`report-only`** — used when an orchestrator holds the pen, or when several reviews run concurrently against related files. **Do not call Edit or Write in this mode — report findings only, leave the plan file untouched.** Concurrent writes clobber each other, and an orchestrator with cross-plan context can tell a real defect from a reviewer missing context. Give concrete fixes the caller can apply.
 
@@ -98,7 +98,8 @@ finding lands under one lens, not three at once:
 3. **Operability and rollback.** Observability for the new behaviour, the rollback path, what
    pages someone when this breaks. Ignore feature completeness.
 4. **Interface contract.** Compatibility with existing callers — signatures, return shapes, API
-   contracts. Ignore internal implementation style.
+   contracts. Every new value of a union or enum reaches every place that must cover all values.
+   Ignore internal implementation style.
 
 ## Before a finding becomes a BLOCKER
 
@@ -145,7 +146,8 @@ Claims you could not check, and what would settle them.
 APPROVED / NEEDS CHANGES / NEEDS INPUT, one paragraph.
 ```
 
-In `apply` mode, lead with what you changed, then the verdict.
+In `apply` mode, lead with what you changed, then the verdict. Name how many independent reviewers
+reported, and list the findings you rejected and why.
 
 ## Reviewing a set of plans
 

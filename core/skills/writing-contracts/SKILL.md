@@ -1,13 +1,15 @@
 ---
 name: writing-contracts
-description: Use when you have a spec or requirements for a multi-step task, before touching code. Produces contract-form implementation plans — file maps, signatures, invariants, and acceptance criteria, not function bodies — capped at roughly 5 steps and 1-2 files per task across four task shapes. Replaces superpowers:writing-plans at the dev-cycle call site.
+description: Use when you have a spec or requirements for a multi-step task, before touching code. Produces contract-form implementation plans — file maps, signatures, invariants, and acceptance criteria, not function bodies — capped at roughly 5 steps and 1-2 files per task across four task shapes.
 ---
 
 # Writing Contracts
 
 Write implementation plans as contracts: what a task touches, what it guarantees, and how to check
-it did — never the code that satisfies the contract. See `reference.md` for why, and what this
-cuts from the vendored `writing-plans` skill it replaces (which stays untouched and unshadowed).
+it did — never the code that satisfies the contract. See `reference.md` for why.
+
+Rules that mention the **dev-cycle gate** exist for that automation. They bind only in a project
+that has the gate; elsewhere, skip the citation gotchas and the gate-specific marker formats.
 
 **Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md` (a stated user preference
 for location overrides this).
@@ -128,7 +130,7 @@ than guessed and presented as fact.
 Add an `## Assumptions` section listing every `[assumed]` claim the plan rests on in one place, so a
 reviewer can check them without hunting through task prose for the marker.
 
-### Citation gotchas (learned from a real gate failure)
+### Citation gotchas (dev-cycle gate)
 
 The dev-cycle gate's citation check is a naive scanner, not a markdown parser — it counts every
 literal `[src:`, `[live:`, or `[doc:` substring in the file, then tries to fully parse each one.
