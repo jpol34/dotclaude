@@ -122,6 +122,21 @@ is a verify task, split from the code task it proves; the code task builds and t
 A failure mode the contract guards against (a sleep, a 4xx, a timeout, token expiry) is a task with
 a deterministic fault-injection test, never a run kept going to see it happen.
 
+## Slicing tasks
+
+- A task that delivers behaviour is a vertical slice: a narrow but complete path through the layers
+  it touches, verifiable on its own, never one layer whose result shows only once other tasks land.
+- Prefactoring that makes the change easy ("make the change easy, then make the easy change") is
+  its own task, ordered first; the tasks it eases list it in their **Needs**.
+- A wide refactor (one mechanical change, such as renaming a column or retyping a shared symbol,
+  whose blast radius fans across the codebase) runs as expand, migrate, contract. One task adds the
+  new form beside the old. Migrate tasks move call sites in batches sized by blast radius (per
+  package, per directory), each needing the expand and each green because the old form still
+  exists. A last task deletes the old form and needs every migrate task. When the batches can't stay
+  green alone, they share an integration branch and all feed one integrate-and-verify task, the
+  only point that promises green.
+- Task titles and descriptions use the project's domain vocabulary and respect its ADRs.
+
 ## Comparisons section
 
 Give the plan one `## Comparisons` section, placed right after `## Execution order`. It declares
@@ -236,7 +251,10 @@ a plan, when talking to the user.
 
 ## Execution handoff
 
-After the check above passes, offer an independent `plan-review`, then two execution choices: subagent-driven
+In a Workshop project (`canvas status` succeeds), run `plan-review` straight after the check, then,
+once Jordan approves, hand off with `canvas load <contract>`; the master builds from the frontier.
+
+Elsewhere, after the check above passes, offer an independent `plan-review`, then two execution choices: subagent-driven
 (fresh subagent per task, two-stage review) or inline (batch execution with checkpoints). Name
 both and let the caller pick. If dispatched with no one able to answer, default to subagent-driven
 and say that's the default taken, rather than pausing for a choice nobody can make.
