@@ -28,6 +28,11 @@
             "type": "command",
             "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/secrets-guard.ps1\"",
             "shell": "bash"
+          },
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/piped-git-guard.cjs\"",
+            "shell": "bash"
           }
         ]
       }
