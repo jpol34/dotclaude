@@ -4,7 +4,7 @@ description: Research a topic exhaustively before planning or building — discu
 ---
 
 PURPOSE
-Turn a loose topic into a synthesized, sourced findings report. This is a step that comes BEFORE any planning/interview step you may have (e.g. a "/grill" or plan-mode workflow) — it should never auto-chain into those. It ends by handing back a report, full stop.
+Turn a loose topic into a synthesized, sourced findings report. This is a step that comes BEFORE any planning/interview step you may have (e.g. an "/interview" or plan-mode workflow) — it should never auto-chain into those. It ends by handing back a report, full stop.
 
 See `reference.md` for why each step below is shaped the way it is; read it if a directive seems arbitrary or you need the citation behind it.
 
@@ -21,7 +21,11 @@ Carry the numbered, grouped question list into the final report as its table of 
 3. Dispatch
 Cluster related questions into research agents, aiming for roughly 3-8 clusters scaled to topic breadth — fine enough that each agent has a specific target, coarse enough to parallelize.
 
-Launch them in parallel (a single message with multiple concurrent agent/subagent calls) as fresh agents on Sonnet at high (`model: sonnet`, `effort: high`), since only the synthesized findings are needed afterward, not the raw search/fetch output. A fork runs on the parent's model, so use one only when a cluster needs the parent's context. When a cluster's answer decides an architecture, or its sources conflict on a claim that drives a decision, re-run it on Opus at medium.
+How many run at once comes from the slots, not from the cluster count:
+- In a Workshop project (`canvas status` succeeds), each cluster is a task, added with `canvas add <id> --kind research --title "<cluster>"`. Dispatch the clusters the frontier offers, each with the fields `canvas brief <id> --role research` prints, so the clusters running at once are the free slots and the rest wait in the frontier until a slot frees. When a cluster's report is in, `canvas done <id> --output <report path>` closes its task.
+- Outside a Workshop project, the cap is the orchestration policy's light-worker cap in `~/.claude/CLAUDE.md` (`floor((RAM_GB - 4) / 2)`), since researchers are read-only. Launch up to the cap at once and start each waiting cluster as a running one reports.
+
+Launch each batch in parallel (a single message with multiple concurrent agent/subagent calls) as fresh agents on Sonnet at high (`model: sonnet`, `effort: high`), since only the synthesized findings are needed afterward, not the raw search/fetch output. A fork runs on the parent's model, so use one only when a cluster needs the parent's context. When a cluster's answer decides an architecture, or its sources conflict on a claim that drives a decision, re-run it on Opus at medium.
 
 Each agent's prompt should:
 - Name its specific question cluster, not the whole topic — a reader of just that prompt should know exactly what to go find.

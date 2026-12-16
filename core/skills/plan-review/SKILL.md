@@ -5,7 +5,7 @@ description: Use when reviewing an implementation plan before approving executio
 
 # Plan Review
 
-Critique an implementation plan before execution. Run after writing-plans, before approving.
+Critique an implementation plan before execution. Run after contract, before approving.
 
 See `reference.md` for why each directive below is shaped this way and the citation behind it.
 
@@ -46,7 +46,18 @@ mode and do not dispatch anyone.
    - **Ask before round 4.** After round 3, don't dispatch automatically. Show the user the
      blocker count for each round and whether the last round's blockers were structural or
      leftovers from earlier fixes. Ask through `AskUserQuestion` whether to run another round or
-     move on to building with a per-task code review, and give a recommendation.
+     move on to building with code review (risk-tiered in a Workshop project), and give a
+     recommendation.
+
+**In a Workshop project** (`canvas status` succeeds), each critic is a task, added with
+`canvas add <id> --kind plan-review --title "<lead area>"`. Round-1 critics are dispatched with the
+fields `canvas brief <id> --role critic --variant default` prints, and critics of later rounds with
+`--variant later`. The critics running at once are at most three and at most the free slots; the
+rest wait in the frontier. When a critic's report is in, `canvas done <id> --output <report path>`
+closes its task. The question before round 4 becomes
+`canvas decide open <contract>-review-round-4 --question "<the question>" --recommend "<recommendation>"`,
+with the blocker counts in the question. It may go ahead as defaulted (`canvas decide default`)
+when the user is away, since it is not one of the user's hard limits.
 
 If no independent reviewer can be dispatched, say so and stop at NEEDS INPUT. Never present a
 self-review as a review.
@@ -85,6 +96,8 @@ After the three passes, sweep for what they missed:
 - **Reversibility** — name the hardest step to reverse. Flag it if sequencing puts it early.
 - **Dead and redundant code** — does this plan make existing code dead, redundant, or half-finished? Stubs, compatibility shims, flagged branches, parallel implementations. The plan must schedule removal of whatever it obsoletes.
 - **Success verification** — if absent, supply it.
+- **Undeclared comparisons**: a comparison against the current version or a proof run with no
+  `## Comparisons` declaration, or one whose declaration names no decision, is a finding.
 
 ## Scoped lenses
 
