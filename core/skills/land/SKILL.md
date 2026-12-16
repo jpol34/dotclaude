@@ -23,6 +23,17 @@ assume — and stop to check in with the user before merge and before any destru
    locally/remotely if appropriate. Confirm before deleting anything if there's any doubt about
    whether work is fully captured upstream.
 
+In a Workshop project (`canvas status` succeeds), `canvas status --json` supplies `mergeAuthority`
+and `deploy`, and these steps change:
+
+- **Merge**: with `mergeAuthority` `autonomous` there is no merge confirmation; with `ask`, confirm
+  with the user as in step 4. Record each merge with `canvas landed <task> --sha <merge sha>`, then
+  check the landed batch with `canvas gate --tasks <ids>`.
+- **Deploy**: skipped when `deploy` is `none`, asked of the user when it is `ask`, and run as in
+  step 5 when it is `auto`.
+
+Outside Workshop projects the steps above run as written.
+
 If any step fails, stop and surface it — don't proceed to the next step on a red signal.
 
 Use `diagnosing-bugs` to find the cause of a failed check, and `verification-before-completion`
