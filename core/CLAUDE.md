@@ -2,8 +2,10 @@
 
 ## The pipeline
 
-Workshop runs this pipeline: the main chat is the master, Jordan approves contracts and answers the
-decision queue.
+When the Workshop plugin is installed (`canvas` runs), the main chat is the master and Jordan
+approves contracts and answers the decision queue. Without it, the Workshop parts of steps 6 to 8
+and 11 don't apply: build in a worktree, test locally, and run `/land` for the PR, merge, deploy and
+verify steps.
 
 1. **Goal**: talk through the goal before planning anything.
 2. **Research** (`/research`) when the ground is unknown.
@@ -17,22 +19,26 @@ decision queue.
    then Jordan's approval. Don't skip this even when the contract feels obviously right; that's
    exactly when assumptions go unchecked. The review also checks Secrets and comment/documentation
    discipline.
-6. **Canvas**: `canvas load <contract>` puts the approved contract's tasks on the project's Canvas,
-   and the master runs `/workshop:master`. A project with no Workshop profile gets one from
-   `canvas init`.
-7. **Build** from the frontier in background agents, each task in its own worktree, with one scoped
-   review per task. Tests are real runs (`run` skill), not just type-checks. Use Playwright MCP for
-   browser flows, chrome-devtools MCP for console/network/perf debugging.
-8. **Gate** each batch of landed tasks with the project's full check; the master merges and pushes
-   the tested SHA.
-9. **Deploy** per the profile's `deploy` setting, through whatever deploy mechanism the project
-   actually has (an MCP server, a CLI, a dashboard); don't assume one that isn't connected on this machine.
-   A PR goes via `gh` CLI or the `github` MCP (hosted, no Docker); either is fine, `gh` is often
+6. **Canvas** (Workshop): `canvas load <contract>` puts the approved contract's tasks on the
+   project's Canvas, and the master runs `/workshop:master`. A project with no Workshop profile gets
+   one from `canvas init`.
+7. **Build** in a worktree (`EnterWorktree`) when the change is substantial or a parallel session
+   might also be active. With Workshop, build from the frontier in background agents, each task in
+   its own worktree. Review is risk-tiered: a task touching security, hooks, data or schema, or
+   anything irreversible is reviewed when it finishes; the rest are reviewed at lane end in batches
+   of about 400 changed lines. Tests are real runs (`run` skill), not just type-checks. Use
+   Playwright MCP for browser flows, chrome-devtools MCP for console/network/perf debugging.
+8. **Merge.** With Workshop, the Gate runs the project's full check on each batch of landed tasks,
+   and the master merges and pushes the tested SHA. Where the project merges through pull requests,
+   the PR is opened before that merge. A PR goes
+   via `gh` CLI or the `github` MCP (hosted, no Docker); either is fine, `gh` is often
    lower-overhead for simple calls.
    Use `/code-review` before opening the PR if the diff is large or risky.
+9. **Deploy** (with Workshop, per the profile's `deploy` setting) through whatever deploy mechanism
+   the project actually has (an MCP server, a CLI, a dashboard); don't assume one that isn't connected on this machine.
 10. **Verify live**: smoke test the deployed app, check logs and error-rate metrics for regressions
     through whatever monitoring this project/machine actually has connected.
-11. **Lessons** at each phase end: the retro over the lessons log.
+11. **Lessons** (Workshop) at each phase end: the retro over the lessons log.
 12. **Clean up** worktrees once merged and verified. Don't leave stale worktrees around.
 
 Run `/land` for a checklist-driven walk through the PR and deploy steps instead of re-deriving the
