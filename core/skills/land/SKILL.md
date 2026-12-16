@@ -13,9 +13,11 @@ assume — and stop to check in with the user before merge and before any destru
 3. **CI** — `gh pr checks --watch` (or equivalent) until it resolves. If it's slow, use
    `ScheduleWakeup`/background polling instead of a blocking sleep loop.
 4. **Merge** — confirm with the user, then `gh pr merge`.
-5. **Deploy** — trigger/confirm the Railway deploy for the merged commit.
-6. **Verify live** — hand off to the `deploy-verifier` subagent (Sonnet, medium): deploy status,
-   logs, error rates, smoke test of the actual feature.
+5. **Deploy** — trigger/confirm the deploy for the merged commit, through whatever mechanism this
+   project actually uses.
+6. **Verify live** — if a `deploy-verifier`-style subagent is available for this project/machine,
+   hand off to it (Sonnet, medium); otherwise check deploy status, logs, and error rates
+   directly, then smoke test the actual feature yourself.
 7. **Report** — pass/fail from verification, in a few lines.
 8. **Clean up** — only after verification passes: `ExitWorktree`, delete the merged branch
    locally/remotely if appropriate. Confirm before deleting anything if there's any doubt about

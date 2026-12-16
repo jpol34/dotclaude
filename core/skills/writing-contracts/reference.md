@@ -1,7 +1,7 @@
 # writing-contracts — reference
 
 Read this for why this skill exists, what it deliberately does not carry over from the vendored
-`writing-plans` skill, and what was cut and why.
+`writing-plans` skill it replaces at the dev-cycle call site, and what was cut and why.
 
 ## Why contracts instead of code
 

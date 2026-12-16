@@ -27,7 +27,7 @@ a violation of this rule.
 
 - The diff: `git diff origin/main...HEAD`, **plus uncommitted work** (`git status --porcelain`).
   Grade what exists, not what has been committed.
-- The stated intent: the PR or TR title and body, the ticket, or the one-sentence goal the caller gives you.
+- The stated intent: the TR title and body, the ticket, or the one-sentence goal the caller gives you.
 
 If the caller gave you neither a ticket nor a goal, derive the stated intent from the PR title and
 commit subject line. If neither exists either, treat the intent as unstateable per step 1 below and
@@ -139,7 +139,7 @@ VERDICT: PASS | PARTIAL | FAIL
 Report the verdict, scoped to the diff and the PR you were asked to grade — never the main
 checkout. Mutation is permitted **only** inside a worktree the caller supplied, through `git` via
 Bash, and never through `Edit` or `Write`: `disallowed-tools` above covers exactly those two tools,
-Bash remains available for git operations within that worktree. The caller supplies that
-worktree (`git worktree add --detach <temp-dir> HEAD`) and removes it afterwards; without one, the
-red-then-green rung is unavailable. Outside that worktree, or for anything other than git history reads,
+Bash remains available for git operations within that worktree. The caller (Plan C's wiring, not
+this skill) is responsible for supplying that worktree — this skill states the requirement, it does
+not create the worktree itself. Outside that worktree, or for anything other than git history reads,
 you do not fix, edit, or open or amend a PR.

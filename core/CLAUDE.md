@@ -29,9 +29,10 @@
 6. **PR** via `gh` CLI or the `github` MCP (hosted, no Docker) — either is fine, `gh` is often
    lower-overhead for simple calls. Use `/code-review` before opening the PR if the diff is large
    or risky.
-7. **Merge → CI/CD → deploy.** Use `railway` MCP for deploys/logs/env vars/domains.
-8. **Verify live** — smoke test the deployed app, check `railway` logs and metrics
-   (`get-logs`, `http-error-rate`, `get-service-metrics`) for regressions.
+7. **Merge → CI/CD → deploy.** Use whatever deploy mechanism the project actually has (an MCP
+   server, a CLI, a dashboard) — don't assume one that isn't connected on this machine.
+8. **Verify live** — smoke test the deployed app, check logs and error-rate metrics for
+   regressions through whatever monitoring this project/machine actually has connected.
 9. **Clean up** — `ExitWorktree` once merged and verified. Don't leave stale worktrees around.
 
 Run `/land` to get a checklist-driven walk through steps 6-9 instead of re-deriving the sequence
@@ -54,11 +55,67 @@ This applies during planning too: when drafting a plan (`EnterPlanMode`) or revi
 behavior, and don't propose adding transient/session-based context to code comments or README/docs
 as part of the plan.
 
+## Writing plans
+
+When producing implementation plans (via `superpowers:writing-plans` or otherwise), the self-review step must also cover:
+
+- **Gap check:** What does the plan not address that it should — skipped tests, missing migrations, error handling, rollback? If anything is obviously absent, add it.
+- **Reversibility:** Which step is hardest to reverse? Flag it explicitly. If an irreversible step appears early in the sequence, consider reordering.
+- **Success verification:** How would you confirm the plan succeeded? If the plan has no verification step at the end, add one.
+
+### Claims in a plan carry their provenance
+
+**Every factual assertion about code, an API, or a system carries a marker saying how it was established.** An unmarked assertion is a defect, the same as a `TODO` or a placeholder.
+
+| Marker | Means |
+|---|---|
+| `[src: path:line "verbatim quote"]` | That file was opened. The quote is copied, not paraphrased, so a grep can falsify it. |
+| `[live: command or call run]` | Verified against a running system or a real API call. |
+| `[doc: url]` | From published documentation, not confirmed against the thing itself. |
+| `[assumed]` | **Not checked.** A first-class, expected answer. Never a failure to report it. |
+
+Applies to statements like "this table has 24 entries", "this endpoint returns X", "this provider has no such API", "the response uses snake_case". Not to design intent, rationale, or anything the plan is deciding rather than reporting.
+
+**Why a marker rather than an instruction to verify.** A guessed fact arrives feeling exactly like a remembered one. This is mechanical, not a discipline problem: hidden states track whether the model is *recalling* rather than whether the output is *true*, and detection of confidently-wrong recall-shaped output runs at roughly chance ([arXiv 2510.09033](https://arxiv.org/abs/2510.09033)). So "be careful" asks for a discrimination that cannot be made while writing, and self-reported confidence cannot triage it either: at 90%+ stated confidence models are wrong 15-32% of the time ([arXiv 2512.16030](https://arxiv.org/html/2512.16030)).
+
+**`[assumed]` must stay cheap to write.** Models hallucinate partly because training rewards guessing over abstaining ([arXiv 2509.04664](https://arxiv.org/abs/2509.04664)). A marker that is mandatory and non-nullable is that same pressure in miniature, and will manufacture a plausible file path. If `[assumed]` ever feels like an admission of failure, the rule has inverted into the thing it was meant to prevent.
+
+- **A marker is only worth writing if it can be falsified.** `[src:]` carries a verbatim quote so `~/.claude/hooks/claim-check.ps1` can grep for it. Without the quote it is decoration.
+- **Unmarked is not silence, it is a claim.** An unmarked factual sentence asserts you checked it and can produce the evidence. There is no neutral default to drift into. (This is FRCP 11(b)(3)'s trick: factual contentions must either have evidentiary support *"or, if specifically so identified,"* be labelled as not yet having it. Omit the label and you have certified support you do not have.)
+- **Claims inherit the weakest marker they rest on.** An `[src:]` built on an `[assumed]` is `[assumed]`. This is the rule that catches the real failure mode, which is never one invented sentence: the WMD Commission named it *"layering,"* where *"one individual assessment form[ed] the basis for additional, broader assessments that did not carry forward the uncertainties underlying each 'layer.'"* An unchecked claim becomes an unquestioned baseline by repetition.
+- **Promote by editing the marker, never by rewriting the sentence.** The history of what was checked is the point.
+- **Zero `[assumed]` in a long document is a red flag, not a clean bill of health.** It means the marking was performed rather than done.
+
+### Three claim classes that are wrong far more often than they read
+
+- **Counts, enums, versions, config values.** Never let prose carry a count. Paste the command output. These are the cheapest claims to generate mechanically and the most expensive to catch by reading.
+- **Negative existence claims** — "no API exists for X", "this is not configurable", "the SDK does not support Y". Default these to `[assumed]`. Retrieval returns what exists, so it structurally cannot evidence absence, and no published mitigation covers this class. Rewrite as "I did not find X; not confirmed."
+- **Anything inherited from an earlier document.** Markers travel with the quote. A finding recorded in one doc and dropped from the next is the common failure, because the discipline was a format being followed rather than a habit.
+
+### Checking a plan: extract, do not re-read
+
+Asking the authoring model to "review the plan for errors" puts each claim back in the context where it is invisible. The same model catches 67-89% of its own false claims when they are presented **in isolation**, and near zero in flow ([arXiv 2305.13534](https://arxiv.org/abs/2305.13534), [arXiv 2406.10279](https://arxiv.org/abs/2406.10279)). Verification that conditions on the draft reproduces the draft's errors; decontextualised verification does not ([arXiv 2309.11495](https://arxiv.org/abs/2309.11495)).
+
+So: mechanically extract every factual assertion into a flat list, strip the surrounding narrative, and check each one in a fresh context with the file loaded. The extraction is the intervention. The checker may be the same model.
+
+**Route the check through an external role.** Identical erroneous text is corrected 70% of the time when it arrives as external input, against 0-23% for self-distrust prompting on the same content ([arXiv 2606.05976](https://arxiv.org/html/2606.05976v1)). A note-to-self sits in the wrong slot regardless of how it is worded. This is why a separate agent opening the file works and a reminder does not, and it is why these rules live here rather than in a memory entry addressed to myself.
+
 ## Prose
 
-For documents, reports and messages: no em dashes, no negate-then-escalate ("not just X, it's Y"),
-no sentence-final participial tails, no inflated vocabulary, no throat-clearing openers. Vary
-sentence length.
+Applies to everything written for Jordan: chat replies, documents, commit messages, PR descriptions, code comments.
+
+- **No em dashes.** This is Jordan's stated preference, not an AI tell. The detector argument does not hold (human literary base rates match model rates, and 2026 frontier models sit at or below human frequency), so it does not outrank the evidence-based rules below. Use a comma, a period, parentheses, or a colon.
+- **Drop inflated vocabulary.** The words with real measured overuse: `delve`, `underscore`, `showcase`, `tapestry`, `intricate`, `meticulous`, `amidst`, `palpable`, `camaraderie`, `realm`, `garnered`, `pivotal`. Say the plain thing. Note that `leverage`, `utilize`, `robust`, `comprehensive`, `seamless` and `streamline` are *not* on this list: they have high ordinary base rates in technical English and flagging them produces false positives on good writing.
+- **No negate-then-escalate.** `not just X, it's Y` / `isn't merely X, it's Y` / `not simply`. The minimiser is the signal, and the second half is usually vaguer than the first. Assert-then-exclude is fine and often precise: `zone-dependent, not a constant offset` states a real finding.
+- **No sentence-final participial tails.** `..., ensuring X` / `..., allowing Y` / `..., making it Z`. The strongest measured marker of machine prose (5.3x human rate). Make it a main clause or cut it.
+- **No throat-clearing or codas.** `It's worth noting`, `Let's dive into`, `In summary`, `In conclusion`, `The result?`, `at the end of the day`, `a testament to`.
+- **Vary sentence length.** Uniform sentence length is itself a tell. Read for rhythm.
+- **Do not stack emphasis.** Bold plus a heading plus an emphatic lead-in is one job done three times. Pick one.
+- **State the fact, not the narrative arc.** Not "here's why this was confusing at first"; just state the mechanism.
+- **Cut hedges.** `somewhat`, `arguably`, `it seems`, `generally speaking`. Either commit or say explicitly what was not checked.
+- **Never upgrade an assumption to a stated fact.** When something was not verified, write that: "whether X held here was not checked."
+
+For evidence-driven findings documents, `factual-audit-report` adds tone and restraint rules on top of these. To publish a document, use `doc`.
 
 ## Deeper prompts by default
 
@@ -99,8 +156,8 @@ A fork runs on the parent's model, so use one only when the task needs the paren
 ## Token discipline
 
 - Research that doesn't need the parent's context goes to a fresh agent on its routed model (see Model choice); fork only when it does.
-- Prefer `gh`/`railway` CLI-style calls over loading heavy MCP tool schemas when a quick Bash
-  command answers the question just as well.
+- Prefer `gh`-style CLI calls over loading heavy MCP tool schemas when a quick Bash command
+  answers the question just as well.
 - Don't re-read files you just wrote/edited — trust the tool result.
 - Keep status updates to one line; no restating the plan back before executing it.
 - Lookups and searches that only locate code or answer a factual question go to Haiku at low (see
@@ -112,15 +169,27 @@ A fork runs on the parent's model, so use one only when the task needs the paren
   rather than letting one session run long. Usage data showed the bulk of cost coming from
   sessions well past 150k tokens of context — long context stays expensive even with caching.
 
+## Compact instructions
+
+When compacting, preserve: code changes made, test results, exact next step, decisions reached. Summarize: tool outputs, long file reads, exploration that found nothing.
+
 ## Multi-agent orchestration policy
 
 Applies to any skill or workflow that dispatches multiple worker agents in parallel (`to-tickets`,
 future orchestrator-style skills) — not just a single ad hoc subagent call.
 
-- **Concurrency budget is config, not a hardcoded number.** Size it from `RAM_GB` (see
-  Environment below): `cap = floor((RAM_GB - 4) / 4)`, i.e. reserve 4GB headroom for the OS/other
-  sessions and budget ~4GB per concurrent worker (agent + its dev server/build/test process).
-  Update `RAM_GB` after a hardware change; the cap follows automatically. Don't restate the
+- **Concurrency budget is config, not a hardcoded number.** Size it from `RAM_GB` (set per
+  machine in `dotclaude-local/CLAUDE.md`) and the weight of the workers:
+  - **Heavy workers** — an agent plus its own dev server, build, or test process:
+    `cap = floor((RAM_GB - 4) / 4)`, reserving 4GB headroom for the OS/other sessions and
+    budgeting ~4GB each — e.g. at `RAM_GB: 16` that's **3**.
+  - **Light workers** — read-only research, web search/fetch, code review, `scoped-lookup`:
+    `cap = floor((RAM_GB - 4) / 2)`, budgeting ~2GB each — e.g. at `RAM_GB: 16` that's **6**.
+
+  **Mixed fleets are budgeted at the heavy rate.** Any worker that can build, test, or boot a
+  server counts as heavy; if one is in flight, stay under the heavy cap.
+
+  Update `RAM_GB` after a hardware change; both caps follow automatically. Don't restate the
   resulting number as a bare literal in a skill — reference the formula and current `RAM_GB`.
 - **One shared budget, not one per nesting level.** A worker agent's own nested spawns (forks,
   scoped lookups) draw from the same cap as top-level workers — a child never gets its own
@@ -163,3 +232,18 @@ cross-machine/cross-OS access and global vs. project-scoped secrets. Source cred
 `strongbox get <name>` (or `Get-StrongboxSecret`) instead of plaintext `.env` files, hardcoded
 values, or asking Jordan to paste a secret into chat. When only verifying that a command works,
 use the sandboxed `tools.StrongboxSelfTest` secret rather than reaching for a real name.
+
+## Secrets-touching subagents
+
+Research/investigation tasks that touch secrets or credential infrastructure (the Strongbox vault, SecretStore, `~/.claude.json` MCP credentials, etc.) must be dispatched via the **`secrets-safe-research`** custom agent (`~/.claude/agents/secrets-safe-research.md`) — not `general-purpose`/`fork`, and **not `Explore`** (Explore has full Bash access despite sounding read-only; verified empirically 2026-09, do not assume otherwise) — unless the task explicitly and necessarily requires executing code, in which case get explicit user confirmation first. An open-ended "research the security properties" prompt combined with generic Bash access is exactly the combination that let a subagent reverse-engineer and decrypt a live secrets vault unprompted in 2026-09 — the fix is restricting capability, not adding stronger wording to a prompt.
+
+**Enforcement mechanism, verified 2026-09:** `secrets-safe-research`'s `tools:` frontmatter (`Read, Grep, Glob, WebFetch, WebSearch` — no Bash/PowerShell) is enforced by the harness at subagent startup; empirically confirmed live — a dispatched instance had zero code-execution capability, not merely an instruction not to use one.
+
+**The `PreToolUse` hook does fire. Treat it as a second layer, not as the mechanism.** `~/.claude/hooks/secrets-guard.ps1` blocks `Get-Secret`/`Set-Secret`/`Remove-Secret`/`Get-StrongboxSecret`/`Set-StrongboxSecret` and related vault calls whenever the hook payload's `agent_type` field is non-empty, and exits 0 immediately for the main session. It is registered on `PreToolUse` with matcher `Bash|PowerShell` and no `if` gate, so it evaluates every Bash and PowerShell call.
+
+An earlier version of this note called the hook non-functional, based on two 2026-09 tests in which a dispatched `general-purpose` subagent ran a live `Get-Secret` successfully. That conclusion was wrong, and the hook has since been observed blocking twice:
+
+- **2026-09-23:** a dispatched `claude` subagent's `Get-StrongboxSecretList` and `Get-StrongboxSecret` calls were both denied, once by this hook on `agent_type='claude'` and independently by the auto-mode classifier.
+- **2026-11-04:** a search across this project's session transcripts found `BLOCKED by secrets-guard: subagent (agent_type='claude') attempted a secrets-touching command.` twice in one session running `permissionMode: auto`.
+
+**None of this weakens the dispatch rule.** The hook blocking one call path is not evidence it blocks all of them, and it only sees Bash and PowerShell, so an MCP tool reaching a credential store is invisible to it. Tool-restricted dispatch via `secrets-safe-research` stays the primary mechanism; the hook is defense in depth behind it. A subagent also cannot be relied on to respect a prompt-level prohibition: in the 2026-09-23 case it attempted the vault anyway, despite an explicit instruction not to.

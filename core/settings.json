@@ -19,6 +19,31 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/secrets-guard.ps1\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/claim-check.ps1\"",
+            "shell": "bash",
+            "if": "Edit(**/plans/*.md)|Write(**/plans/*.md)|MultiEdit(**/plans/*.md)"
+          }
+        ]
+      }
     ]
   },
   "statusLine": {

@@ -88,6 +88,9 @@ here appears in the post-split `SKILL.md`; none were dropped.
   behaviour). `disallowed-tools: Edit, Write` is the actual enforcement; Bash was never on that
   list and remains available. Models flag an unscoped contradiction like the original wording at
   most 2.92% of the time `[doc: research doc 5B4]` — leaving it unscoped was not a safe bet.
+- **Plan C supplies the worktree; Plan A only states the requirement.** The skill names where
+  mutation is permitted, but creating that worktree and handing its path to the grader is wiring
+  work that belongs to Plan C, not to this skill's own contract.
 - **Splitting the blinding rule (commit body and ticket in, transcripts and plan docs out).**
   `[G12]` The original rule excluded "commit-message rationale beyond the one-line subject," which
   accidentally excluded the ticket and the full commit body too — both of which are the *stated
