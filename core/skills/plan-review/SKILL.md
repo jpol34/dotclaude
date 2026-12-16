@@ -46,13 +46,15 @@ mode and do not dispatch anyone.
    - **Ask before round 4.** After round 3, don't dispatch automatically. Show the user the
      blocker count for each round and whether the last round's blockers were structural or
      leftovers from earlier fixes. Ask through `AskUserQuestion` whether to run another round or
-     move on to building with a per-task code review, and give a recommendation.
+     move on to building with code review (risk-tiered in a Workshop project), and give a
+     recommendation.
 
 **In a Workshop project** (`canvas status` succeeds), each critic is a task, added with
 `canvas add <id> --kind plan-review --title "<lead area>"`. Round-1 critics are dispatched with the
 fields `canvas brief <id> --role critic --variant default` prints, and critics of later rounds with
 `--variant later`. The critics running at once are at most three and at most the free slots; the
-rest wait in the frontier. The question before round 4 becomes
+rest wait in the frontier. When a critic's report is in, `canvas done <id> --output <report path>`
+closes its task. The question before round 4 becomes
 `canvas decide open <contract>-review-round-4 --question "<the question>" --recommend "<recommendation>"`,
 with the blocker counts in the question. It may go ahead as defaulted (`canvas decide default`)
 when the user is away, since it is not one of the user's hard limits.
