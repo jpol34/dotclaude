@@ -33,3 +33,6 @@ Omit the section entirely if there's nothing genuinely worth flagging. Don't inv
 - The whole output must stay under 500 words.
 - Don't open with "Here's your post-plan summary." Just start with the content.
 - Avoid section headers that are too formal — "Done", "Not done", "Watch out for" as simple bold labels is fine.
+
+## After the summary
+If the session was long or hit repeated friction (wrong turns, slow searches, mistakes a check could have caught), end with one line suggesting Jordan run `/retro`.

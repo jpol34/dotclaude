@@ -7,6 +7,8 @@ description: Use when implementation is complete or before creating a PR — rev
 
 Review what was built against what was asked for. Run before `requesting-code-review` or PR creation.
 
+This checks scope only. Whether the change works is `verification-before-completion`'s job.
+
 ## Get the Diff
 
 ```powershell
