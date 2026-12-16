@@ -190,6 +190,7 @@ BeforeAll {
 
     New-Item -ItemType Directory -Path (Join-Path $script:HomeDir 'agents') -Force | Out-Null
     Copy-Item -Path (Join-Path $script:RepoRoot 'core' 'agents' '*.md') -Destination (Join-Path $script:HomeDir 'agents')
+    Copy-Item -Path (Join-Path $script:RepoRoot 'profiles' 'home' 'agents' '*.md') -Destination (Join-Path $script:HomeDir 'agents')
     Write-TextFile (Join-Path $script:HomeDir 'CLAUDE.md') "# Old instructions`n`nDummy text.`n"
 
     # Today's settings structure (core + home merge) with dummy values, half the allow rules, and unmanaged extras.
