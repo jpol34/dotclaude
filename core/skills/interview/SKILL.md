@@ -1,6 +1,6 @@
 ---
 name: interview
-description: Interview the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, asks for an interview, or uses any 'grill' or 'grilling' trigger phrases.
+description: Interview the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, asks to be interviewed about a plan, or uses any 'grill' or 'grilling' trigger phrases.
 ---
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
@@ -33,20 +33,22 @@ An interview that lives only in chat is lost to a compact, and the answers are t
 thing in the session to reproduce. Writing after each round rather than at the end is what makes the loss
 bounded instead of total.
 
-Each ID ends `RESOLVED` or explicitly `DEFERRED` with a reason. Nothing drops silently.
+Each ID ends `RESOLVED` or explicitly `DEFERRED` with a reason, or, in async mode,
+`DEFAULTED (pending Jordan)`. Nothing drops silently.
 
 ## Async mode
 
 Async mode applies when Jordan is away: he has said so, or the session runs with no one able to
 answer. The frontier, the rounds and the register work as above; only where each round's questions
-go changes.
+go changes. Work proceeds on the defaulted answers without waiting for confirmation, except
+downstream of a question that waits for Jordan.
 
 In a Workshop project (`canvas status` succeeds), the round goes to the Canvas decision queue:
 
-- Each frontier question becomes `canvas decide open <register id> --question "<question>" --recommend "<recommended option and its one-line why>"`, using the question's register ID.
+- Each frontier question becomes `canvas decide open <topic>-<register id> --question "<question>" --recommend "<recommended option and its one-line why>"`, where `<topic>` is the register's topic, so IDs from different interviews in one project don't collide.
 - A question in Jordan's hard-limit class (Workshop register A2) also carries `--needs-jordan`. The class is anything touching the outside world or Gmail, lifting a hold, destructive git or force-push, production data, and secrets. `decide open --needs-jordan` prints a `notify:` line; send it to Jordan as a PushNotification. The question stays open until Jordan answers, and every question downstream of it waits with it.
-- Every other question goes ahead on its recommendation with `canvas decide default <register id>`, and its register row reads `DEFAULTED (pending Jordan)` with the recommendation as its resolution. The frontier is then recomputed on that answer.
-- When Jordan answers a question, `canvas decide resolve <register id> --answer "<answer>"` records it and the row reads `RESOLVED`.
+- Every other question goes ahead on its recommendation with `canvas decide default <topic>-<register id>`, and its register row reads `DEFAULTED (pending Jordan)` with the recommendation as its resolution. The frontier is then recomputed on that answer.
+- When Jordan answers a question, `canvas decide resolve <topic>-<register id> --answer "<answer>"` records it and the row reads `RESOLVED`.
 
 Outside a Workshop project, async mode records defaults in the register only: each row reads
 `DEFAULTED (pending Jordan)` with its recommendation, a hard-limit question stays open in the
