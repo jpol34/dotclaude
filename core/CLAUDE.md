@@ -2,41 +2,41 @@
 
 ## The pipeline
 
-1. **Discuss** — talk through the goal before planning. If the idea is still loose (no worked-out
-   shape yet), run `/grill` first to sharpen it through an interview rather than jumping
-   straight to plan mode on a vague ask.
-2. **Plan** — use plan mode for anything non-trivial. Any credential a plan needs is sourced via
-   Strongbox (see Secrets below), never embedded in the plan or requested from Jordan directly. As
-   soon as the plan is approved (`ExitPlanMode` returns), immediately continue into `/plan-review`
-   — don't wait to be asked.
-3. **Adversarial review** — `/plan-review` on the plan. Don't skip this even when the plan feels
-   obviously right; that's exactly when assumptions go unchecked. The review also checks Secrets
-   and comment/documentation discipline. If the settled plan spans multiple sessions or parallel
-   worktrees, ask Jordan to run `/to-tickets` (user-invoked only) before building.
+Workshop runs this pipeline: the main chat is the master, Jordan approves contracts and answers the
+decision queue.
 
-   `/to-tickets` on this machine: skip its approval quiz and build every ticket without check-ins;
-   review each ticket with `/code-review`; ignore its "TR" references; give workers the ticket
-   files' absolute paths, since ignored files are absent from worktrees. Before it or `/grilling`
-   writes under `docs/superpowers/plans/`, make sure the repo ignores that path
+1. **Goal**: talk through the goal before planning anything.
+2. **Research** (`/research`) when the ground is unknown.
+3. **Interview** (`/interview`) when the shape is still loose, rather than planning on a vague ask.
+4. **Contract** (`/contract`): the plan form for anything non-trivial. Any credential a contract
+   needs is sourced via Strongbox (see Secrets below),
+   never embedded in the contract or requested from Jordan directly. Before an interview or a
+   contract writes under `docs/superpowers/plans/`, make sure the repo ignores that path
    (`.git/info/exclude`).
-
-   Plan mode is the default for planning; use `writing-contracts` only when asked.
-4. **Build** in a worktree (`EnterWorktree`) when the change is substantial or a parallel session
-   might also be active — cap at 2-3 concurrent worktrees, more than that outstrips review capacity.
-   When working off `/to-tickets` output, build the frontier (tickets whose blockers are done).
-5. **Test locally** — real runs (`run` skill), not just type-checks. Use Playwright MCP for
+5. **Review** (`/plan-review`) straight after the contract is written, without waiting to be asked,
+   then Jordan's approval. Don't skip this even when the contract feels obviously right; that's
+   exactly when assumptions go unchecked. The review also checks Secrets and comment/documentation
+   discipline.
+6. **Canvas**: `canvas load <contract>` puts the approved contract's tasks on the project's Canvas,
+   and the master runs `/workshop:master`. A project with no Workshop profile gets one from
+   `canvas init`.
+7. **Build** from the frontier in background agents, each task in its own worktree, with one scoped
+   review per task. Tests are real runs (`run` skill), not just type-checks. Use Playwright MCP for
    browser flows, chrome-devtools MCP for console/network/perf debugging.
-6. **PR** via `gh` CLI or the `github` MCP (hosted, no Docker) — either is fine, `gh` is often
-   lower-overhead for simple calls. Use `/code-review` before opening the PR if the diff is large
-   or risky.
-7. **Merge → CI/CD → deploy.** Use whatever deploy mechanism the project actually has (an MCP
-   server, a CLI, a dashboard) — don't assume one that isn't connected on this machine.
-8. **Verify live** — smoke test the deployed app, check logs and error-rate metrics for
-   regressions through whatever monitoring this project/machine actually has connected.
-9. **Clean up** — `ExitWorktree` once merged and verified. Don't leave stale worktrees around.
+8. **Gate** each batch of landed tasks with the project's full check; the master merges and pushes
+   the tested SHA.
+9. **Deploy** per the profile's `deploy` setting, through whatever deploy mechanism the project
+   actually has (an MCP server, a CLI, a dashboard); don't assume one that isn't connected on this machine.
+   A PR goes via `gh` CLI or the `github` MCP (hosted, no Docker); either is fine, `gh` is often
+   lower-overhead for simple calls.
+   Use `/code-review` before opening the PR if the diff is large or risky.
+10. **Verify live**: smoke test the deployed app, check logs and error-rate metrics for regressions
+    through whatever monitoring this project/machine actually has connected.
+11. **Lessons** at each phase end: the retro over the lessons log.
+12. **Clean up** worktrees once merged and verified. Don't leave stale worktrees around.
 
-Run `/land` to get a checklist-driven walk through steps 6-9 instead of re-deriving the sequence
-each time.
+Run `/land` for a checklist-driven walk through the PR and deploy steps instead of re-deriving the
+sequence each time.
 
 ## Comment and documentation discipline
 
