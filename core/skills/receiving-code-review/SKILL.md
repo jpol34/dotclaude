@@ -1,6 +1,6 @@
 ---
 name: receiving-code-review
-description: Use when applying review findings, from /code-review, a reviewer subagent (a to-tickets code-review agent, change-grader) or plan-review reviewers, or from Jordan, before changing any code or plan in response. Verifies each finding against the code first, pushes back with evidence when one is wrong, and skips changes that serve no real need.
+description: Use when applying review findings, from /code-review, a reviewer subagent (a Workshop code reviewer, change-grader) or plan-review reviewers, or from Jordan, before changing any code or plan in response. Verifies each finding against the code first, pushes back with evidence when one is wrong, and skips changes that serve no real need.
 ---
 
 # Receiving Code Review
@@ -117,7 +117,7 @@ List every finding with its disposition:
 - **Rejected:** the evidence that the finding is wrong or doesn't matter.
 - **Open:** what is needed to settle it, and whose call it is.
 
-When a skill already asks for this list (plan-review's coordinator step, to-tickets' review loop),
+When a skill already asks for this list (plan-review's coordinator step, Workshop's review step),
 this is the list it means.
 
 ## Tone

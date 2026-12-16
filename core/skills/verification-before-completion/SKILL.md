@@ -48,7 +48,7 @@ Skipping a step is guessing, and reporting a guess as fact is lying.
 
 ## Checking a Subagent's Claimed Success
 
-When you dispatch a builder (a `to-tickets` ticket agent, a fork, any worker) and it reports
+When you dispatch a builder (a Workshop builder, a fork, any worker) and it reports
 "done", the report is a claim to verify. You check it yourself before accepting it, marking a
 ticket done, merging, or telling Jordan.
 
