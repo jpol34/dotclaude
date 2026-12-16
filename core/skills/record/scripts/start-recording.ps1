@@ -113,7 +113,7 @@ if (-not $FullDesktop) {
 $audioDevice = $null
 if ($Audio) {
     $listOutput = & ffmpeg -list_devices true -f dshow -i dummy 2>&1 | Out-String
-    $audioLines = @([regex]::Matches($listOutput, '"([^"]+)"\s*\(audio\)') | ForEach-Object { $_.Groups[1].Value })
+    $audioLines = [regex]::Matches($listOutput, '"([^"]+)"\s*\(audio\)') | ForEach-Object { $_.Groups[1].Value }
     if ($audioLines) {
         $stereoMix = $audioLines | Where-Object { $_ -match "Stereo Mix|What U Hear|Loopback" } | Select-Object -First 1
         $audioDevice = if ($stereoMix) { $stereoMix } else { $audioLines[0] }
@@ -122,13 +122,13 @@ if ($Audio) {
 
 $ffmpegArgs = @("-f", "gdigrab", "-framerate", "30") + $captureArgs + @("-i", "desktop")
 if ($audioDevice) {
-    $ffmpegArgs += @("-f", "dshow", "-i", "audio=`"$audioDevice`"")
+    $ffmpegArgs += @("-f", "dshow", "-i", "audio=$audioDevice")
     $ffmpegArgs += @("-c:a", "aac", "-b:a", "160k")
 }
 $ffmpegArgs += @(
     "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
     "-movflags", "+frag_keyframe+empty_moov",
-    "-y", "`"$tmpFile`""
+    "-y", $tmpFile
 )
 
 $logOut = Join-Path $stateDir "ffmpeg-out.log"

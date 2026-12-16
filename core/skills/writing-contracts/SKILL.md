@@ -1,15 +1,13 @@
 ---
 name: writing-contracts
-description: Use when you have a spec or requirements for a multi-step task, before touching code. Produces contract-form implementation plans — file maps, signatures, invariants, and acceptance criteria, not function bodies — capped at roughly 5 steps and 1-2 files per task across four task shapes.
+description: Use when you have a spec or requirements for a multi-step task, before touching code. Produces contract-form implementation plans — file maps, signatures, invariants, and acceptance criteria, not function bodies — capped at roughly 5 steps and 1-2 files per task across four task shapes. Replaces superpowers:writing-plans at the dev-cycle call site.
 ---
 
 # Writing Contracts
 
 Write implementation plans as contracts: what a task touches, what it guarantees, and how to check
-it did — never the code that satisfies the contract. See `reference.md` for why.
-
-Rules that mention the **dev-cycle gate** exist for that automation. They bind only in a project
-that has the gate; elsewhere, skip the citation gotchas and the gate-specific marker formats.
+it did — never the code that satisfies the contract. See `reference.md` for why, and what this
+cuts from the vendored `writing-plans` skill it replaces (which stays untouched and unshadowed).
 
 **Save plans to:** `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md` (a stated user preference
 for location overrides this).
@@ -47,6 +45,24 @@ changes one edits this entry, so every consumer sees one version. Run
 `py -I scripts/contract_lint.py <plan>` (in this skill's folder) after writing and after each
 amendment. It flags a function declared with two different signatures, and a task that uses an
 interface before its owning task in `## Execution order`.
+
+## Verify before it goes in a checkbox
+
+Two facts are cheap to check and expensive to get wrong once a checkbox is written from them —
+check both before finalizing, don't carry them over from memory or convention:
+
+- **The actual test command.** Grep the touched package's `package.json` for `scripts.test` (or the
+  equivalent in another ecosystem) before writing any test command into an acceptance criterion.
+  Different packages in the same repo can use different runners (vitest vs. jest vs. a framework's
+  own test script) — a command that looks like a safe convention from elsewhere in the same repo can
+  still be wrong for this package, and a subagent dispatched with it fails before touching the real
+  work.
+- **Hidden consumers of a type being extended.** When a task's Interface adds a variant to an
+  existing shared union/enum, grep the whole repo for exhaustiveness guards over that type
+  (`assertNever`, a `switch` with a `default` case asserting `never`, equivalent patterns in other
+  languages) before finalizing the file map — not just the obvious producer/consumer sites. A
+  non-obvious switch elsewhere that must now handle the new variant is a real file the plan touches,
+  even if it's only ever a one-line no-op case.
 
 ## Tasks are contracts, not code
 
@@ -112,7 +128,7 @@ than guessed and presented as fact.
 Add an `## Assumptions` section listing every `[assumed]` claim the plan rests on in one place, so a
 reviewer can check them without hunting through task prose for the marker.
 
-### Citation gotchas (dev-cycle gate)
+### Citation gotchas (learned from a real gate failure)
 
 The dev-cycle gate's citation check is a naive scanner, not a markdown parser — it counts every
 literal `[src:`, `[live:`, or `[doc:` substring in the file, then tries to fully parse each one.

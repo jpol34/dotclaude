@@ -1,3 +1,4 @@
 *.local.*
 dotclaude-local/
 .env*
+/*/skills/voice/references/
