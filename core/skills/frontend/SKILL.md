@@ -1,6 +1,6 @@
 ---
 name: frontend
-description: Use when asked to bring a repo's frontend to a professional, cohesive visual standard — establishing a component system, a DESIGN.md, and iterating via screenshot critique.
+description: "Use for any front-end work, including a small throwaway page: from one HTML file to bringing a repo's frontend to a professional, cohesive standard with a component system, a DESIGN.md and screenshot critique."
 ---
 
 # Frontend

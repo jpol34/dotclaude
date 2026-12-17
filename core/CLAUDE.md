@@ -2,47 +2,29 @@
 
 ## The pipeline
 
-When the Workshop plugin is installed (`canvas` runs), the main chat is the master and Jordan
-approves contracts and answers the decision queue. Without it, the Workshop parts of steps 6 to 8
-and 11 don't apply: build in a worktree, test locally, and run `/land` for the PR, merge, deploy and
-verify steps.
+Rule `pipeline-order` gives the order, and the House Rules govern each step. Below is what carries a
+step out. The Canvas, Gate and Lessons parts apply where the Workshop plugin is installed (`canvas`
+runs) and the main chat is the master. Elsewhere, build in a worktree, test locally, and run `/land`
+for the PR, merge, deploy and verify steps.
 
-1. **Goal**: talk through the goal before planning anything.
-2. **Research** (`/research`) when the ground is unknown.
-3. **Interview** (`/interview`) when the shape is still loose, rather than planning on a vague ask.
-4. **Contract** (`/contract`): the plan form for anything non-trivial. Any credential a contract
-   needs is sourced via Strongbox (see Secrets below),
-   never embedded in the contract or requested from Jordan directly. Before an interview or a
-   contract writes under `docs/superpowers/plans/`, make sure the repo ignores that path
-   (`.git/info/exclude`).
-5. **Review** (`/plan-review`) straight after the contract is written, without waiting to be asked,
-   then Jordan's approval. Don't skip this even when the contract feels obviously right; that's
-   exactly when assumptions go unchecked. The review also checks Secrets and comment/documentation
-   discipline.
-6. **Canvas** (Workshop): `canvas load <contract>` puts the approved contract's tasks on the
-   project's Canvas, and the master runs `/workshop:master`. A project with no Workshop profile gets
-   one from `canvas init`.
-7. **Build** in a worktree (`EnterWorktree`) when the change is substantial or a parallel session
-   might also be active. With Workshop, build from the frontier in background agents, each task in
-   its own worktree. Review is risk-tiered: a task touching security, hooks, data or schema, or
-   anything irreversible is reviewed when it finishes; the rest are reviewed at lane end in batches
-   of about 400 changed lines. Tests are real runs (`run` skill), not just type-checks. Use
-   Playwright MCP for browser flows, chrome-devtools MCP for console/network/perf debugging.
-8. **Merge.** With Workshop, the Gate runs the project's full check on each batch of landed tasks,
-   and the master merges and pushes the tested SHA. Where the project merges through pull requests,
-   the PR is opened before that merge. A PR goes
-   via `gh` CLI or the `github` MCP (hosted, no Docker); either is fine, `gh` is often
-   lower-overhead for simple calls.
-   Use `/code-review` before opening the PR if the diff is large or risky.
-9. **Deploy** (with Workshop, per the profile's `deploy` setting) through whatever deploy mechanism
-   the project actually has (an MCP server, a CLI, a dashboard); don't assume one that isn't connected on this machine.
-10. **Verify live**: smoke test the deployed app, check logs and error-rate metrics for regressions
-    through whatever monitoring this project/machine actually has connected.
-11. **Lessons** (Workshop) at each phase end: the retro over the lessons log.
-12. **Clean up** worktrees once merged and verified. Don't leave stale worktrees around.
-
-Run `/land` for a checklist-driven walk through the PR and deploy steps instead of re-deriving the
-sequence each time.
+- **Goal**: talk it through before planning anything.
+- **Research**: `/research`.
+- **Interview**: `/interview`, rather than planning on a vague ask.
+- **Contract**: `/contract`. The plans folder is ignored through `.git/info/exclude`.
+- **Review**: `/plan-review`, which also checks Secrets and comment/documentation discipline.
+- **Canvas**: `canvas load <contract>` puts the approved contract's tasks on the project's Canvas, and
+  the master runs `/workshop:master`. A project with no Workshop profile gets one from `canvas init`.
+- **Build**: `EnterWorktree`, and with Workshop, background agents. Tests run through the `run` skill.
+  Playwright MCP covers browser flows and console/network checks; performance traces need
+  chrome-devtools turned on.
+- **Merge**: with Workshop, the Gate runs the project's full check. A PR goes via `gh` CLI or the
+  `github` MCP (hosted, no Docker); either is fine, `gh` is often lower-overhead for simple calls.
+  Use `/code-review` before opening the PR if the diff is large or risky.
+- **Deploy**: through whatever deploy mechanism the project actually has (an MCP server, a CLI, a
+  dashboard); don't assume one that isn't connected on this machine.
+- **Verify live**: smoke test the deployed app, check logs and error-rate metrics for regressions
+  through whatever monitoring this project/machine actually has connected.
+- **Lessons** (Workshop): at each phase end, the retro over the lessons log.
 
 ## Comment and documentation discipline
 
@@ -125,8 +107,7 @@ For evidence-driven findings documents, `factual-audit-report` adds tone and res
 
 ## Deeper prompts by default
 
-When a prompt asks for research, design, planning, a review, a non-trivial build, or a brief for an agent, deepen
-it before acting: a deeper version of the task, not a bigger one. Work out:
+Rule `deepen-prompts` asks for a deeper version of the task, not a bigger one. Work out:
 
 1. What a top professional in the field would do here that the prompt doesn't ask for.
 2. The rawest material they would start from, instead of what has already been digested (transcripts, logs, git
@@ -135,8 +116,7 @@ it before acting: a deeper version of the task, not a bigger one. Work out:
 4. What, other than Claude or Jordan, would show the result is right (a test, a measurement, a replay, a primary
    source, an independent reviewer).
 
-Then act on the rewritten task without showing it or waiting for approval; show the rewrite only when Jordan asks
-for it. Every brief written for an agent gets the same treatment. Skip it for quick lookups, status questions, mechanical edits,
+Skip it for quick lookups, status questions, mechanical edits,
 answers to a question Claude asked, and anything Jordan has already scoped tightly.
 
 ## Model choice
@@ -155,25 +135,19 @@ The session runs Opus at medium. Every non-fork dispatch passes `model` and `eff
 | Branch-wide and security reviews | Opus | high |
 | Orchestrator | Opus | medium |
 
-Escalate one step per failure, effort before model (low to high on the same model, then Haiku to Sonnet to Opus), passing the failure evidence into the re-run. After two steps, stop and report to Jordan what was tried. Fable, `xhigh` and `max` only when Jordan asks.
+Escalate one step per failure, effort before model (low to high on the same model, then Haiku to Sonnet to Opus), passing the failure evidence into the re-run. After two steps, park the task and carry on. Fable, `xhigh` and `max` only when Jordan asks.
 
 A fork runs on the parent's model, so use one only when the task needs the parent's context.
 
 ## Token discipline
 
-- Research that doesn't need the parent's context goes to a fresh agent on its routed model (see Model choice); fork only when it does.
+- Research that doesn't need the parent's context goes to a fresh agent on its routed model (see "Model choice"); fork only when it does.
 - Prefer `gh`-style CLI calls over loading heavy MCP tool schemas when a quick Bash command
   answers the question just as well.
 - Don't re-read files you just wrote/edited — trust the tool result.
-- Keep status updates to one line; no restating the plan back before executing it.
 - Lookups and searches that only locate code or answer a factual question go to Haiku at low (see
-  Model choice). Subagent-heavy sessions dominated cost in usage data.
-- After two failed corrections on the same problem, stop. Suggest `/clear` and a rewritten prompt
-  that includes what was learned, rather than a third fix in a polluted context. For a bug, use
-  `diagnosing-bugs` to build a reproduction first.
-- Run `/compact` after wrapping up a subtask and `/clear` when switching to an unrelated task,
-  rather than letting one session run long. Usage data showed the bulk of cost coming from
-  sessions well past 150k tokens of context — long context stays expensive even with caching.
+  "Model choice"). Subagent-heavy sessions dominated cost in usage data.
+- After two failed corrections on the same problem, hand it to a fresh agent with what was learned, and for a bug use `diagnosing-bugs` to build a reproduction first.
 
 ## Compact instructions
 
@@ -233,11 +207,11 @@ not just a single ad hoc subagent call.
   Task-notifications already push a message when a dispatched agent finishes. The Canvas page
   (`canvas render`) is regenerated at each landing. For a glance at what's in flight right now,
   use native Agent View (`/bg`) rather than asking Claude for a status update or building a
-  bespoke dashboard. A decision that needs Jordan is pushed to him as a notification.
+  bespoke dashboard.
 
 ## Secrets
 
-Strongbox (`github.com/jpol34/strongbox`) is the standard secrets vault — a local PowerShell
+Strongbox (`github.com/jpol34/strongbox`) is a local PowerShell
 module/CLI/web UI over SecretManagement/SecretStore, with an opt-in cloud sync layer for
 cross-machine/cross-OS access and global vs. project-scoped secrets. Source credentials via
 `strongbox get <name>` (or `Get-StrongboxSecret`) instead of plaintext `.env` files, hardcoded
@@ -246,7 +220,7 @@ use the sandboxed `tools.StrongboxSelfTest` secret rather than reaching for a re
 
 ## Secrets-touching subagents
 
-Research/investigation tasks that touch secrets or credential infrastructure (the Strongbox vault, SecretStore, `~/.claude.json` MCP credentials, etc.) must be dispatched via the **`secrets-safe-research`** custom agent (`~/.claude/agents/secrets-safe-research.md`) — not `general-purpose`/`fork`, and **not `Explore`** (Explore has full Bash access despite sounding read-only; verified empirically 2026-09, do not assume otherwise) — unless the task explicitly and necessarily requires executing code, in which case get explicit user confirmation first. An open-ended "research the security properties" prompt combined with generic Bash access is exactly the combination that let a subagent reverse-engineer and decrypt a live secrets vault unprompted in 2026-09 — the fix is restricting capability, not adding stronger wording to a prompt.
+Rule `secrets-research-agent` says which agent takes this work; the agent is `~/.claude/agents/secrets-safe-research.md`. Credential infrastructure means the Strongbox vault, SecretStore, `~/.claude.json` MCP credentials and the like. Explore has full Bash access despite sounding read-only (verified empirically 2026-09, do not assume otherwise). An open-ended "research the security properties" prompt combined with generic Bash access is exactly the combination that let a subagent reverse-engineer and decrypt a live secrets vault unprompted in 2026-09 — the fix is restricting capability, not adding stronger wording to a prompt.
 
 **Enforcement mechanism, verified 2026-09:** `secrets-safe-research`'s `tools:` frontmatter (`Read, Grep, Glob, WebFetch, WebSearch` — no Bash/PowerShell) is enforced by the harness at subagent startup; empirically confirmed live — a dispatched instance had zero code-execution capability, not merely an instruction not to use one.
 

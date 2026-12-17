@@ -46,6 +46,34 @@ function Get-EmployerRules {
     }
 }
 
+# One rule per quote of Jordan's of 12 characters or more in the House Rules list, named by its line in the list.
+# Letter case, quote mark style, line wrapping and comment marks at a line start make no difference.
+function Get-HouseRules {
+    param([Parameter(Mandatory)][string]$Path)
+    $lines = [IO.File]::ReadAllLines($Path)
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if (-not $lines[$i].TrimStart().StartsWith('<!--')) { continue }
+        $note = $null
+        if ($lines[$i] -match '^\s*<!-- (.*) -->\s*$') {
+            try { $note = ConvertFrom-Json -InputObject $Matches[1] -AsHashtable -ErrorAction Stop } catch { $note = $null }
+        }
+        if ($note -isnot [Collections.IDictionary] -or $note['source'] -isnot [Collections.IDictionary]) {
+            [pscustomobject]@{ Name = 'house-list-unreadable'; Regex = $null; Line = $i + 1 }
+            continue
+        }
+        foreach ($field in 'words', 'optionText') {
+            $quote = ([string]$note['source'][$field] -replace '\s+', ' ').Trim()
+            if ($quote.Length -lt 12) { continue }
+            $quote = $quote.TrimEnd('.', ',', ';', ':', '!', '?') -replace '[\u2018\u2019]', "'" -replace '[\u201C\u201D]', '"'
+            $words = foreach ($word in $quote -split ' ') {
+                [regex]::Escape($word).Replace("'", '[''\u2018\u2019]').Replace('"', '\\?["\u201C\u201D]')
+            }
+            $regex = [regex]::new(($words -join '[\s\x00][\s\x00>#/*|-]*'), [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            [pscustomobject]@{ Name = 'house-quote-' + ($i + 1); Regex = $regex; Line = $i + 1 }
+        }
+    }
+}
+
 $script:ScrubExempt = [regex]::new('\{\{strong' + 'box:[^}\x00]*\}\}|\$\{[^}\x00]*\}')
 
 function Get-ScrubLineRules {
@@ -118,7 +146,7 @@ function Get-DiffAddedLines {
     if ($isNew -and -not $pathEmitted -and $headerPath) { @{ File = $headerPath; Line = 0; Text = $headerPath } }
 }
 
-# Rules run once over all lines joined by NUL (which no rule can match across), because a
+# Rules run once over all lines joined by NUL (which only the house list rules match across), because a
 # per-line regex call in PowerShell is too slow for a full history scan.
 function Add-ScrubFindings {
     param([System.Collections.Generic.List[hashtable]]$Findings, [object[]]$Entries, [object[]]$Rules)
@@ -185,14 +213,22 @@ function Invoke-Scrub {
         [Parameter(Mandatory)][ValidateSet('home', 'work')][string]$Profile,
         [string]$Range,
         [switch]$Staged,
-        [AllowEmptyString()][string]$Message
+        [AllowEmptyString()][string]$Message,
+        [string]$HouseList = (Join-Path (Split-Path -Parent $LocalDir) 'rules' 'house' 'rules.md')
     )
     $findings = [System.Collections.Generic.List[hashtable]]::new()
     $employer = @(Get-EmployerRules -LocalDir $LocalDir)
     if ($Profile -eq 'work' -and $employer.Count -eq 0) {
         $findings.Add(@{ File = (Join-Path $LocalDir 'scrub.txt'); Line = 0; Rule = 'employer-list-missing' })
     }
-    $rules = @(Get-ScrubRules) + $employer
+    $house = @(if (Test-Path -LiteralPath $HouseList -PathType Leaf) { Get-HouseRules -Path $HouseList })
+    foreach ($bad in $house | Where-Object { -not $_.Regex }) {
+        $findings.Add(@{ File = $HouseList; Line = $bad.Line; Rule = $bad.Name })
+    }
+    if ($Profile -eq 'home' -and $house.Count -eq 0) {
+        $findings.Add(@{ File = $HouseList; Line = 0; Rule = 'house-list-missing' })
+    }
+    $rules = @(Get-ScrubRules) + $employer + @($house | Where-Object Regex)
     $diffArgs = @('-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/')
 
     if ($Staged) {

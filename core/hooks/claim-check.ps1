@@ -4,7 +4,7 @@
   Falsifies [src: ...] provenance markers in plan documents.
 
 .DESCRIPTION
-  Enforces the provenance rule in ~/.claude/CLAUDE.md. A marker nobody can check is decoration,
+  Enforces the provenance rule in ~/.claude/CLAUDE.md "Claims in a plan carry their provenance". A marker nobody can check is decoration,
   so [src:] carries a verbatim quote and this greps for it.
 
   Checks only what is mechanically decidable:

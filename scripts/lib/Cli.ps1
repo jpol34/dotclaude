@@ -125,7 +125,7 @@ function Invoke-CliScrub {
     if ($Staged) { $params.Staged = $true; if ($Message) { $params.Message = $Message } }
     elseif ($Range) { $params.Range = $Range }
     $result = Invoke-Scrub @params
-    if ($result.Ok) { Write-CliLine 'Scrub passed: nothing secret-shaped or employer-related in the outgoing changes.'; return 0 }
+    if ($result.Ok) { Write-CliLine 'Scrub passed: nothing secret-shaped, employer-related or quoted from the House Rules list in the outgoing changes.'; return 0 }
     Write-CliLine 'Scrub found problems (matched text is not shown):'
     foreach ($f in $result.Findings) { Write-CliLine "  $($f.File):$($f.Line) $($f.Rule)" }
     1

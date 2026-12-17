@@ -9,7 +9,7 @@ Interview the user relentlessly until you reach a shared understanding. Map this
 
 Back off this default only when the user has already stated an explicit constraint in this conversation: a deadline, a prototype/spike, a throwaway script, "just ship the patch." When that's the case, recommend the best option *within* that stated constraint, and say explicitly that you're doing so because of it, so it's a visible exception rather than a silent lowering of the bar.
 
-Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round using the **AskUserQuestion** tool (the formal question tool), not plain chat text, every round, no exceptions. Async mode below is the one case that sends the round elsewhere.
+Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round, every round, with the question tool (rule `ask-jordan`). Async mode below is the one case that sends the round elsewhere.
 
 For each question in the round:
 - Put the recommended option **first** in the `options` list, with its label ending in `(Recommended)`.
@@ -46,8 +46,8 @@ downstream of a question that waits for Jordan.
 In a Workshop project (`canvas status` succeeds), the round goes to the Canvas decision queue:
 
 - Each frontier question becomes `canvas decide open <topic>-<register id> --question "<question>" --recommend "<recommended option and its one-line why>"`, where `<topic>` is the register's topic, so IDs from different interviews in one project don't collide.
-- A question in Jordan's hard-limit class (Workshop register A2) also carries `--needs-jordan`. The class is anything touching the outside world or Gmail, lifting a hold, destructive git or force-push, production data, and secrets. `decide open --needs-jordan` prints a `notify:` line; send it to Jordan as a PushNotification. The question stays open until Jordan answers, and every question downstream of it waits with it.
-- Every other question goes ahead on its recommendation with `canvas decide default <topic>-<register id>`, and its register row reads `DEFAULTED (pending Jordan)` with the recommendation as its resolution. The frontier is then recomputed on that answer.
+- A question under one of Jordan's two limits (rules `erase-limit` and `spend-limit`) also carries `--needs-jordan`. `decide open --needs-jordan` prints a `notify:` line, which is the text of the phone notification (rule `ask-jordan`). The question stays open until Jordan answers, and every question downstream of it waits with it.
+- `canvas decide default <topic>-<register id>` records every other question's recommendation as its answer (rule `decide-and-log`), and its register row reads `DEFAULTED (pending Jordan)` with the recommendation as its resolution. The frontier is then recomputed on that answer.
 - When Jordan answers a question, `canvas decide resolve <topic>-<register id> --answer "<answer>"` records it and the row reads `RESOLVED`.
 
 Outside a Workshop project, async mode records defaults in the register only: each row reads

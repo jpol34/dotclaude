@@ -285,6 +285,8 @@ Describe 'scrub' {
         & git init -q $script:Repo 2>$null
         & git -C $script:Repo -c user.name=t -c user.email=t@example.test add -A 2>$null
         & git -C $script:Repo -c user.name=t -c user.email=t@example.test commit -q -m 'fixture' 2>$null
+        # The home profile needs a House Rules list beside the LocalDir.
+        Write-TextFile (Join-Path (Split-Path -Parent $script:LocalDir) 'rules/house/rules.md') ("- [made-up-rule] (jordan) A made-up rule.`n" + '<!-- {"source":{"words":"unrelated made-up words"}} -->' + "`n")
     }
 
     It 'runs without config given -Profile and passes a clean history' {

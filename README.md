@@ -31,6 +31,7 @@ nothing; `apply` refuses while a conflict is unresolved. The `/dotclaude` skill 
 
 `~/.claude/dotclaude-local/` holds the profile choice, the manifest of installed items, the
 machine-local CLAUDE.md part and, on a work machine, the employer scrub list. None of it is in
-this repo. Every push runs a scrub for secrets, and on the work profile for employer names.
+this repo. Every push runs a scrub for secrets, for Jordan's quoted words in the House Rules list (the
+home profile refuses a push without that list), and on the work profile for employer names.
 
 Keep this clone on `main`: skills are linked to it, so its checkout is live. Develop in a worktree.

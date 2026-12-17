@@ -11,9 +11,8 @@ See `reference.md` for why each directive below is shaped this way and the citat
 
 ## Who reviews
 
-**The session that wrote or helped shape the plan never reviews it.** Reviews come from independent
-reviewers: fresh subagents with no access to the conversation that produced the plan. A fork does
-not qualify, because it inherits that conversation.
+Reviewers are fresh subagents with no access to the conversation that produced the plan (rule
+`pipeline-order`). A fork does not qualify, because it inherits that conversation.
 
 **If you were dispatched as a reviewer**, skip this section. Do the review yourself in `report-only`
 mode and do not dispatch anyone.
@@ -26,7 +25,7 @@ mode and do not dispatch anyone.
    - **Truth:** pass 2 (verify its claims) and the criteria backstop.
    - **Failure:** pass 3 (break it) and the security, data and operability lenses.
 
-   Routes (see `~/.claude/CLAUDE.md` Model choice): round-1 reviewers and any fresh reviewer of an
+   Routes (see `~/.claude/CLAUDE.md` "Model choice"): round-1 reviewers and any fresh reviewer of an
    interface change run on Opus at medium, which is what `plan-critic` carries. Scoped round-2+
    re-checks and the applier run on Sonnet at medium; pass `model: sonnet` and `effort: medium`.
 2. Give each one only: the plan's path, the decision record's path, what the user approved, where
@@ -43,21 +42,19 @@ mode and do not dispatch anyone.
      give the reviewer that earlier copy's path and the round's change-log entry. Its job is what
      changed, plus every other place that uses or depends on what changed. It doesn't re-read the
      rest of the plan from scratch.
-   - **Ask before round 4.** After round 3, don't dispatch automatically. Show the user the
-     blocker count for each round and whether the last round's blockers were structural or
-     leftovers from earlier fixes. Ask through `AskUserQuestion` whether to run another round or
-     move on to building with code review (risk-tiered in a Workshop project), and give a
-     recommendation.
+   - **Weigh a fourth round** (rule `decide-and-log`) on the blocker count for each round and on
+     whether the last round's blockers were structural or leftovers from earlier fixes. The
+     alternative is to move on to building with code review.
 
 **In a Workshop project** (`canvas status` succeeds), each critic is a task, added with
 `canvas add <id> --kind plan-review --title "<lead area>"`. Round-1 critics are dispatched with the
 fields `canvas brief <id> --role critic --variant default` prints, and critics of later rounds with
 `--variant later`. The critics running at once are at most three and at most the free slots; the
 rest wait in the frontier. When a critic's report is in, `canvas done <id> --output <report path>`
-closes its task. The question before round 4 becomes
+closes its task. The decision on a fourth round is logged with
 `canvas decide open <contract>-review-round-4 --question "<the question>" --recommend "<recommendation>"`,
-with the blocker counts in the question. It may go ahead as defaulted (`canvas decide default`)
-when the user is away, since it is not one of the user's hard limits.
+with the blocker counts in the question, and goes ahead at once as defaulted (`canvas decide default`),
+since it is not one of the user's limits.
 
 If no independent reviewer can be dispatched, say so and stop at NEEDS INPUT. Never present a
 self-review as a review.

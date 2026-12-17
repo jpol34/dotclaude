@@ -52,8 +52,8 @@ Be skeptical, and check carefully. Before implementing, ask:
 4. Does it hold on every platform and version in play?
 5. Did the reviewer have the full context? A subagent sees only what it was given.
 
-If a finding conflicts with a decision Jordan already made, stop and raise it with him. Do not
-quietly apply it, and do not quietly drop it.
+If a finding conflicts with a decision Jordan already made, decide which stands, log the decision
+and its reason, and carry on. A rule Jordan stated stays as they said it. Do not quietly apply it, and do not quietly drop it.
 
 ## Findings That Don't Matter
 
@@ -79,7 +79,7 @@ need.
 ```
 IF any item is unclear:
   STOP: implement nothing yet
-  ASK about the unclear items
+  DECIDE each unclear item from the code, log the decision, then implement
 
 WHY: items may be related, and partial understanding produces the wrong change.
 ```

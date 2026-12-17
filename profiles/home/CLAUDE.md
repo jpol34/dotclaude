@@ -1,5 +1,4 @@
-Personal machine, full autonomy is fine (Bash/PowerShell auto-approved). Still confirm before
-destructive git ops, force-push, or anything that touches production data directly.
+Personal machine, full autonomy is fine (Bash/PowerShell auto-approved).
 
 ## RunPod GPU pods
 
@@ -26,8 +25,14 @@ that as an open gap, not something already handled, if a task depends on it.
 
 ## Environment
 
-- MCP servers available: `railway` (deploys, logs, metrics, domains, env vars), `playwright`
-  (E2E test authoring/running), `chrome-devtools` (live debugging: console, network, perf,
-  lighthouse), `github` (hosted, no Docker — PRs, issues, checks).
+- MCP servers on everywhere: `railway` (deploys, logs, metrics), `playwright` (E2E), `github` (PRs,
+  issues, checks) and the rest of dotclaude's core and home `mcp.json`. These four are off unless the project
+  added them. To add one, run its line from Bash in the project's folder, then start or resume a session:
+  - `claude mcp add -s local windows-mcp -- uvx windows-mcp serve`
+  - `claude mcp add -s local twilio -- pwsh -NoProfile -File C:/Users/jorda/.claude/mcp/twilio-mcp.ps1`
+  - `claude mcp add -s local chrome-devtools -- npx -y chrome-devtools-mcp@latest`
+  - `claude mcp add -s local gcloud -- npx -y @google-cloud/gcloud-mcp`
+- Console and network checks use playwright or Claude in Chrome. Performance traces need
+  chrome-devtools turned on.
 - `gh` CLI is also authenticated and works for anything the MCP does; use whichever is less
   overhead for the call at hand.

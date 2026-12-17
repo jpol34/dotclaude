@@ -35,10 +35,10 @@ Exit codes:
 ## Rules
 
 - Never print a secret value. Secrets live in Strongbox; the repo holds only `{{strongbox:<name>}}` placeholders.
-- Never run `git push --force`.
 - Never edit files in `~/.claude/dotclaude-local/` except through first-run, or the machine-local `CLAUDE.md` there when sync ports a "this computer only" change on Jordan's OK.
 - Keep the repo clone on `main`.
-- Every step that writes (a port into the repo, a commit, a push, `apply`) waits for Jordan's OK in plain words. Describe what will change first, then ask.
+- A skill or tool meant for other people is tested by a fresh agent that plays the end user, not by auditing your own run.
+- Describe in plain words what a step will change before it writes (a port into the repo, a commit, a push, `apply`).
 - Plain language only: say "your settings", "the shared set", "this computer", not item kinds or action names.
 
 ## first-run
@@ -55,7 +55,7 @@ Exit codes:
 2. Run `plan -Json`. For each `local-edit` item, show Jordan the change in plain words and propose where it belongs: the shared core, this profile, or this computer only. On OK, port it into the matching repo file (or the local file for computer-only).
 3. Stage the repo changes, including edits made through skill links. Draft a commit message, run `scrub -Staged -Message <draft>`, and fix every finding before committing. Summarise the commit in plain words and commit on OK.
 4. `git pull --no-rebase`. If a file conflicts, explain both versions plainly (what each one says and what each would change) and let Jordan pick.
-5. Run `scrub`, then `git push`. The pre-push hook repeats the scrub.
+5. Run `scrub`, then `git push` (on the work profile, on OK and never with `--force`). The pre-push hook repeats the scrub.
 6. Run `plan` and explain it: what will be added, changed or removed, which items wait on a missing secret, and each conflict. On OK, run `apply`, with `-Resolve` for any conflict Jordan decided. Choosing the repo version replaces the file on this computer (a backup is kept); choosing the local version keeps this computer's file and Claude ports it into the repo so the next plan agrees.
 7. Report which items now fit this Claude Code version and which no longer fit, with the minimum version each needs. Tell Jordan that settings and MCP changes need a Claude Code restart.
 

@@ -23,7 +23,7 @@ If you have not run the verification command in this message, you cannot claim i
 BEFORE claiming any status or expressing satisfaction:
 
 1. IDENTIFY: What command proves this claim?
-2. RUN: Execute the full command, fresh and complete
+2. RUN: Execute that command, fresh and to its end
 3. READ: Full output, exit code, failure count
 4. VERIFY: Does the output confirm the claim?
    - If NO: state the actual status with evidence
@@ -56,8 +56,8 @@ ticket done, merging, or telling Jordan.
    --short`. A commit hash in the report must exist on the branch it names.
 2. **Read the diff.** `git -C <worktree> diff <base>...HEAD`. Confirm it touches what the task
    required and nothing unexpected. Uncommitted work counts as part of the result.
-3. **See the test output.** Run the suite yourself in that worktree, or have `qa-runner` run it,
-   and read the result. A pasted "all tests pass" with no output, or output from before the last
+3. **See the test output.** Run the task's own tests in that worktree, or have `qa-runner` run
+   them, and read the result. Leave the full suite to the project's gate where it has one. A pasted "all tests pass" with no output, or output from before the last
    edit, is not evidence.
 4. **Check the claim against the task.** Each acceptance criterion maps to something in the diff or
    the test output. A criterion with nothing behind it is unmet.

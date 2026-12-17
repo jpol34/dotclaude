@@ -14,15 +14,6 @@
       "Authorization": "Bearer {{strongbox:mcp.github.token}}"
     }
   },
-  "windows-mcp": {
-    "type": "stdio",
-    "command": "uvx",
-    "args": [
-      "windows-mcp",
-      "serve"
-    ],
-    "env": {}
-  },
   "godaddy": {
     "type": "http",
     "url": "https://api.godaddy.com/v1/domains/mcp"
@@ -30,16 +21,6 @@
   "runpod": {
     "type": "http",
     "url": "https://mcp.getrunpod.io/"
-  },
-  "twilio": {
-    "type": "stdio",
-    "command": "pwsh",
-    "args": [
-      "-NoProfile",
-      "-File",
-      "C:/Users/jorda/.claude/mcp/twilio-mcp.ps1"
-    ],
-    "env": {}
   },
   "jordanbot": {
     "type": "stdio",
@@ -94,14 +75,5 @@
     "headers": {
       "Authorization": "Bearer ${FAL_API_KEY}"
     }
-  },
-  "gcloud": {
-    "type": "stdio",
-    "command": "npx",
-    "args": [
-      "-y",
-      "@google-cloud/gcloud-mcp"
-    ],
-    "env": {}
   }
 }

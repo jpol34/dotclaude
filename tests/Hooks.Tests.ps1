@@ -41,6 +41,7 @@ Describe 'context-compact-check hook' {
         $o.hookSpecificOutput.additionalContext | Should -BeLike '*Canvas*'
         $o.hookSpecificOutput.additionalContext | Should -BeLike '*autoCompactWindow*'
         $o.hookSpecificOutput.additionalContext | Should -Not -BeLike '*/compact*'
+        $o.hookSpecificOutput.additionalContext | Should -Not -Match 'order'
     }
 }
 

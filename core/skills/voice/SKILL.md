@@ -52,7 +52,7 @@ the same tool block, so they run concurrently. Do not run them one after another
 not do the research yourself in the main session.
 
 The agents run on Sonnet at medium (`model: sonnet`, `effort: medium`), the analysis route in
-`~/.claude/CLAUDE.md` Model choice.
+`~/.claude/CLAUDE.md` "Model choice".
 
 Each agent gets a self-contained prompt — subagents inherit none of this session's
 history, so every prompt must restate the read-only rule, the tools it may call, what
