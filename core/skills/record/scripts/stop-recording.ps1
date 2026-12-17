@@ -102,7 +102,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $finalMp4)) {
 # average by a negligible amount - confirmed live, it misread nearly an
 # entire 12s clip of a small dot animating across a map as "frozen" and
 # trimmed almost all of it away. Whoever is driving the recorded task (often
-# this agent itself, via chrome-devtools MCP) already knows the real
+# this agent itself, through the browser tools) already knows the real
 # wall-clock gap between calling start-recording.ps1 and the moment the real
 # action began - passing that number directly is both simpler and reliable
 # where pixel heuristics aren't.

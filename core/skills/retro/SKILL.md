@@ -70,7 +70,7 @@ Jordan picks which ones to apply.
      matching the surrounding style), anything no check could ever cover. *Use when* review failed
      to catch a mistake.
    - **Steering file size:** are there instructions in `~/.claude/CLAUDE.md` or a repo `CLAUDE.md`
-     that belong in a check, a skill or a memory file instead? *Use when* a CLAUDE.md is large.
+     that belong in a check, a skill, the House Rules list or a memory file instead? *Use when* a CLAUDE.md is large.
    - **Tool economy:** did the agent make expensive tool calls that could be streamlined? Is any
      tooling (CLI, MCP server) particularly token-hungry? *Use when* the agent made an expensive
      call.
@@ -81,7 +81,7 @@ Jordan picks which ones to apply.
      unavailable.
 
    Tag every candidate `[src:]`, `[live:]`, or `[assumed]` before it's considered for the proposal
-   list, using the exact marker definitions in `core/CLAUDE.md`'s "Writing plans" section; don't
+   list, using the exact marker definitions in `core/CLAUDE.md`'s "Claims in a plan carry their provenance" section; don't
    redefine them here. First check the candidate against any `declined` entries from step 1's
    history whose `project` field matches the current working directory (the same project-scoping
    rule as step 1; a different project's entries never match a candidate here). Match by signature
@@ -100,8 +100,9 @@ Jordan picks which ones to apply.
    |------|---------|
    | A check in the repo (linter rule, pre-commit hook, CI job) | Mechanical rules about the code |
    | A Claude Code hook in `settings.json`, set up through the `update-config` skill | Agent behaviour that must happen every time ("before X, run Y", "block Z") |
-   | `~/.claude/CLAUDE.md` or a repo `CLAUDE.md` | Short, always-relevant rules and navigation pointers. Keep additions sparse: every line loads into every session |
-   | A memory file under `~/.claude/projects/<project>/memory/`, indexed in `MEMORY.md` | Facts about Jordan, his projects or his preferences that do not fit CLAUDE.md |
+   | The House Rules list, through `canvas rule propose`, or `canvas rule add` for a rule Jordan stated. On a machine without the list (`~/.claude/rules/house/rules.md`), the machine's own part, `~/.claude/dotclaude-local/CLAUDE.md` | Any rule about what Claude does, asks, stops for or decides, and any preference of Jordan's |
+   | `~/.claude/CLAUDE.md` or a repo `CLAUDE.md` | Short, always-relevant facts and navigation pointers. Keep additions sparse: every line loads into every session |
+   | A memory file under `~/.claude/projects/<project>/memory/`, indexed in `MEMORY.md` | Facts about a project or a machine that do not fit CLAUDE.md. Never a rule or a preference of Jordan's |
    | A skill in `C:\Users\jorda\projects\dotclaude` (core or profile folder) | A repeatable procedure, or an edit to an existing skill. Develop in a worktree, since the main checkout is live |
 
 6. **Present the proposals in order of severity.** Open with a one-line summary of what the
@@ -140,8 +141,8 @@ Work goes through two stages. The implementing agent carries the most context pr
 explores, writes code and debugs. The reviewing agent receives a diff and needs no exploration. So
 standards belong with review, and the implementer's always-loaded context should stay small.
 
-Prose written into CLAUDE.md, memory or skills follows the prose and comment rules in
-`~/.claude/CLAUDE.md`.
+Prose written into CLAUDE.md, memory or skills follows the rules in
+`~/.claude/CLAUDE.md` "Prose" and `~/.claude/CLAUDE.md` "Comment and documentation discipline".
 
 ---
 

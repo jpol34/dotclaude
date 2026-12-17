@@ -40,7 +40,7 @@ here appears in the post-split `SKILL.md`; none were dropped.
 - **Why fresh Sonnet agents at high (item 6).** Only the synthesized findings matter afterward, not
   the raw search/fetch transcript each agent produces. A fork runs on the parent's model, which is
   the costlier tier, and web research does not need the parent's context. The routing table in
-  `~/.claude/CLAUDE.md` puts web research on Sonnet at high.
+  `~/.claude/CLAUDE.md` "Model choice" puts web research on Sonnet at high.
 - **Why wait for every agent before stating findings (item 8).** Stating a finding before all
   agents report is a guess dressed as a result — exactly the thing synthesis exists to avoid.
 - **Why flag single-weak-source findings instead of presenting them as settled (item 9).** A report

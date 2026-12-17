@@ -140,8 +140,8 @@ a deterministic fault-injection test, never a run kept going to see it happen.
 ## Comparisons section
 
 Give the plan one `## Comparisons` section, placed right after `## Execution order`. It declares
-every comparison against the current version, and every proof run, the plan contains. A comparison
-that would not change a decision is not declared, and so is not run. The section sets no budget.
+every comparison against the current version, and every proof run, the plan contains; rule
+`pipeline-order` says when to compare. The section sets no budget.
 Each comparison is one list item with these seven fields:
 
 - **Task**: the id of the task that runs it.
@@ -220,9 +220,10 @@ both exist to prevent.
 ## Replan protocol
 
 Record every amendment to the plan as it happens, in a change log at the document's end, with no
-exception. Halt and wait for the user's approval only when an amendment changes a contract already
-approved — a signature, an invariant, an acceptance criterion. Clarifying, splitting, or reordering
-unapproved steps does not halt; it is recorded and the plan continues.
+exception. An amendment that changes a contract already approved (a signature, an invariant, an
+acceptance criterion) is logged as an Amendment and the work proceeds on the best goal given the
+broader objectives. Clarifying, splitting, or reordering unapproved steps is recorded and the plan
+continues.
 
 For more than a couple of edits to a long plan, write them as a JSON list of `{"old", "new"}` pairs
 and run `py -I scripts/apply_edits.py <plan> <edits.json>`. Each `old` must match exactly once, and
@@ -251,14 +252,15 @@ a plan, when talking to the user.
 
 ## Execution handoff
 
-In a Workshop project (`canvas status` succeeds), run `plan-review` straight after the check, then,
-once Jordan approves, hand off with `canvas load <contract>`; the master builds from the frontier.
+The contract is reviewed and approved first (rule `pipeline-order`). In a Workshop project
+(`canvas status` succeeds), then hand off with `canvas load <contract>`; the master builds from the
+frontier.
 
-Elsewhere, after the check above passes, offer an independent `plan-review`, then two execution choices: subagent-driven
+Elsewhere, offer two execution choices: subagent-driven
 (fresh subagent per task, two-stage review) or inline (batch execution with checkpoints). Name
 both and let the caller pick. If dispatched with no one able to answer, default to subagent-driven
 and say that's the default taken, rather than pausing for a choice nobody can make.
 
-Routes for subagent-driven execution (`~/.claude/CLAUDE.md` Model choice): a single-ticket build or
+Routes for subagent-driven execution (`~/.claude/CLAUDE.md` "Model choice"): a single-ticket build or
 fix runs on Opus at low, re-run at high on failure; a multi-ticket lane and each per-ticket review
 run on Opus at medium.

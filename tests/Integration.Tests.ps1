@@ -254,8 +254,8 @@ Describe 'dotclaude end to end in a temp ClaudeHome' {
             Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.Delete() }
     }
 
-    It 'seeds the 15 MCP servers and the repo desires 26 core + 1 home skills' {
-        $script:ServerNames.Count | Should -Be 15
+    It 'seeds the 11 MCP servers and the repo desires 26 core + 1 home skills' {
+        $script:ServerNames.Count | Should -Be 11
         @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'core' 'skills') -Directory).Count | Should -Be 26
         @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'profiles' 'home' 'skills') -Directory).Count | Should -Be 1
     }
@@ -281,7 +281,7 @@ Describe 'dotclaude end to end in a temp ClaudeHome' {
         @($items | Where-Object { $_.Id -in 'synced', 'my-unmanaged-skill' }) | Should -BeNullOrEmpty
         @($items | Where-Object Kind -eq 'agent' | Where-Object Action -ne 'noop') | Should -BeNullOrEmpty
         @($items | Where-Object Kind -eq 'mcp' | Where-Object Action -ne 'noop') | Should -BeNullOrEmpty
-        @($items | Where-Object Kind -eq 'mcp').Count | Should -Be 15
+        @($items | Where-Object Kind -eq 'mcp').Count | Should -Be 11
 
         $conflicts = @($items | Where-Object Action -eq 'conflict')
         @($conflicts | Where-Object { $_.Kind -notin 'setting', 'claudemd' }) | Should -BeNullOrEmpty

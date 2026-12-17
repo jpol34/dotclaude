@@ -23,7 +23,7 @@ Cluster related questions into research agents, aiming for roughly 3-8 clusters 
 
 How many run at once comes from the slots, not from the cluster count:
 - In a Workshop project (`canvas status` succeeds), each cluster is a task, added with `canvas add <id> --kind research --title "<cluster>"`. Dispatch the clusters the frontier offers, each with the fields `canvas brief <id> --role research` prints, so the clusters running at once are the free slots and the rest wait in the frontier until a slot frees. When a cluster's report is in, `canvas done <id> --output <report path>` closes its task.
-- Outside a Workshop project, the cap is the orchestration policy's light-worker cap in `~/.claude/CLAUDE.md` (`floor((RAM_GB - 4) / 2)`), since researchers are read-only. Launch up to the cap at once and start each waiting cluster as a running one reports.
+- Outside a Workshop project, the cap is the orchestration policy's light-worker cap in `~/.claude/CLAUDE.md` "Multi-agent orchestration policy" (`floor((RAM_GB - 4) / 2)`), since researchers are read-only. Launch up to the cap at once and start each waiting cluster as a running one reports.
 
 Launch each batch in parallel (a single message with multiple concurrent agent/subagent calls) as fresh agents on Sonnet at high (`model: sonnet`, `effort: high`), since only the synthesized findings are needed afterward, not the raw search/fetch output. A fork runs on the parent's model, so use one only when a cluster needs the parent's context. When a cluster's answer decides an architecture, or its sources conflict on a claim that drives a decision, re-run it on Opus at medium.
 

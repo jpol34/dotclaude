@@ -29,7 +29,7 @@ file means no history, per `SKILL.md` step 1.
 |---|---|---|
 | `id` | string (ISO-8601 timestamp) | Stable identifier. Set once, at creation, to the moment the entry was first written — never regenerated. Good enough to be unique: retro runs at human pace, so there is no concurrent-write scenario two entries could collide on. |
 | `project` | string | The working directory the proposal was made in, as an absolute path. Lets a later run (possibly from a different project) tell whether an entry's target even applies to the project it's currently running in. |
-| `home` | string | One of the five home categories from `SKILL.md` step 5's table, verbatim (e.g. `"A check in the repo (linter rule, pre-commit hook, CI job)"`, `"A Claude Code hook in settings.json, set up through the update-config skill"`). Tells a reader where to go look without re-deriving it from the proposal text. |
+| `home` | string | One of the home categories from `SKILL.md` step 5's table, verbatim (e.g. `"A check in the repo (linter rule, pre-commit hook, CI job)"`, `"A Claude Code hook in settings.json, set up through the update-config skill"`). Tells a reader where to go look without re-deriving it from the proposal text. |
 | `proposal` | string | The exact proposed text or diff, as it was put to Jordan through `AskUserQuestion`. Not a summary — this is what a later run compares a candidate's text against when the entry has a `null` signature. |
 | `finding` | string | The original problem description or evidence from the transcript at proposal time, e.g. `"repeated lint failures on import order across 3 edits"` or `"15 tool calls spent locating config value"`. Distinct from `proposal` (the fix text) and `signature` (locates the fix target): `finding` is what step 3's recurrence-check searches the current session's transcript for, since neither `proposal` nor `signature` carries any description of what the original failure looked like. |
 | `signature` | string or `null` | The mechanical fact that lets a later run check this entry without re-reading the proposal text. See "Signature format" below. `null` for proposals that don't reduce to one checkable fact. |
@@ -48,7 +48,8 @@ or read the hook registration — without re-parsing the proposal's prose.
   line's content) — not the whole proposal text. The `<fact>` component is what keeps two
   different proposals that happen to touch the same file from colliding on one signature.
   Example: `file:.claude/settings.json::hooks.PreToolUse[Bash]` or
-  `file:core/CLAUDE.md::Secrets section exists`.
+  `file:core/CLAUDE.md::Secrets section exists`. A rule in the House Rules list is
+  `file:~/.claude/rules/house/rules.md::[<rule id>]`.
 - **Hook-event-based home** (a Claude Code hook in `settings.json`): `hook:<event>:<matcher>`,
   where `<event>` is the hook event name (`PreToolUse`, `PostToolUse`, `Stop`, etc.) and
   `<matcher>` is the tool/command matcher pattern the hook is registered under. Example:

@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Use when ending a work session, switching context, or before /clear on a long session — writes a cold-start pickup note (goal, state, in-flight work, exact next step, decisions, standing rules, read-first files) so a fresh session with no chat history can resume correctly
+description: Use when ending a work session, switching context, or before /clear on a long session — writes a cold-start pickup note (goal, state, in-flight work, exact next step, decisions, read-first files) so a fresh session with no chat history can resume correctly
 ---
 
 # Handoff
@@ -39,8 +39,6 @@ so prefer waiting for agents to land before writing the note.
   for M1 per the contract; gate with `fp-gate.sh <branch>`").
 - **Decisions made this session:** non-obvious choices with a one-line reason. Point to the
   register row if one exists instead of restating it.
-- **Standing rules from the user:** constraints given in chat that are not already in CLAUDE.md or
-  memory (spending limits, approval rules, "don't restart X"). These vanish otherwise.
 - **Set aside:** anything explicitly deferred, why, and until when. Use the words "set aside" so
   future sessions can grep.
 - **Open questions:** unresolved items, and whose call each one is.
@@ -48,19 +46,25 @@ so prefer waiting for agents to land before writing the note.
   assumptions, checks skipped). Keep these apart from verified state.
 
 In a Workshop project (`canvas status` succeeds), the Canvas already holds the in-flight claims,
-decisions, standing orders and frontier. The note points at the Canvas paths `canvas summary`
-prints and adds only what the Canvas can't hold (goal, read-first files, unverified claims, chat
-rules not yet recorded as orders). It copies no in-flight table and no decision list.
+decisions and frontier. The note points at the Canvas paths `canvas summary`
+prints and adds only what the Canvas can't hold (goal, read-first files, unverified claims).
+It copies no in-flight table and no decision list.
 
 ## Rules
 
 - Keep it short: a pickup note, not a transcript. Aim for under ~120 lines; the linked files carry
   the depth.
-- No secrets and no personal details (names, emails, addresses). Name Strongbox secrets by name,
-  never by value.
+- State no rules. A rule Jordan gave in chat goes into the House Rules list with `canvas rule add`
+  before the note is written. On a machine without the list (`~/.claude/rules/house/rules.md`), propose
+  it to Jordan for the machine's own part, `~/.claude/dotclaude-local/CLAUDE.md`, and until it is there
+  list it under **Open questions** as a rule waiting to be recorded.
+- A constraint on one piece of running work ("don't restart X until Monday") is state: it goes with
+  that item under **In flight**.
+- Never commit the note: keep it out of git, and add it to `.gitignore` if it isn't ignored.
+- No personal details (names, emails, addresses). A Strongbox secret appears only by its name.
 - It is a forward-planning file, so describing next steps is fine. Do not narrate the session's
   history beyond what the next step needs.
-- Follow the prose rules in CLAUDE.md.
+- Follow the rules in CLAUDE.md "Prose".
 
 ## Output
 

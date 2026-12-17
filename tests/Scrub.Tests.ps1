@@ -54,6 +54,32 @@ BeforeAll {
         $dir
     }
 
+    # A made-up House Rules list beside a fresh LocalDir, laid out as they are under ~/.claude.
+    function Set-HouseList {
+        param([string]$LocalDir, [object[]]$Words, [string[]]$Extra = @())
+        $dir = Join-Path (Split-Path -Parent $LocalDir) 'rules' 'house'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $lines = @('# Rules', '') + @($Words | ForEach-Object {
+            '- [made-up-rule] (jordan) A made-up rule.'
+            '<!-- ' + (@{ scope = 'all'; source = @{ who = 'jordan'; words = $_ } } | ConvertTo-Json -Compress -Depth 4).Replace('>', '\u003e') + ' -->'
+        }) + $Extra
+        $path = Join-Path $dir 'rules.md'
+        [IO.File]::WriteAllText($path, ($lines -join "`n") + "`n")
+        $path
+    }
+
+    function New-HouseLocalDir {
+        param([object[]]$Words, [string[]]$Extra = @())
+        $dir = Join-Path $TestDrive ('claude' + [guid]::NewGuid().ToString('N').Substring(0, 8)) 'dotclaude-local'
+        New-Item -ItemType Directory -Path $dir | Out-Null
+        Set-HouseList -LocalDir $dir -Words $Words -Extra $Extra | Out-Null
+        $dir
+    }
+
+    # Every New-LocalDir shares this list, so the home profile finds one.
+    $script:PlainQuote = 'nobody polishes ' + 'the brass otter'
+    Set-HouseList -LocalDir (Join-Path $TestDrive 'local') -Words @($PlainQuote) | Out-Null
+
     function Get-FindingsText {
         param($Result)
         ($Result.Findings | ForEach-Object { $_.Values -join '|' }) -join "`n"
@@ -241,7 +267,7 @@ Describe 'Invoke-Scrub employer rules' {
         @($r.Findings).Rule | Should -Contain 'employer-list-missing'
     }
 
-    It 'passes on home with no list and still applies generic rules' {
+    It 'passes on home with no scrub.txt and still applies generic rules' {
         $repo = New-TestRepo
         Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "about $Employer`n" }
         (Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home).Ok | Should -BeTrue
@@ -338,6 +364,89 @@ Describe 'Invoke-Scrub -Staged' {
         Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
         [IO.File]::WriteAllText((Join-Path $repo 'a.txt'), $Fixtures['aws-access-key'] + "`n")
         (Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home -Staged).Ok | Should -BeTrue
+    }
+}
+
+Describe 'Invoke-Scrub house list quotes' {
+    BeforeAll {
+        $script:Quote = 'paint the ' + "owl's shed " + 'teal > "by noon"'
+    }
+
+    It 'refuses a quote in a file and names only the file, the line and the list line' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'n.md' = "ok`nthey said $Quote today`n" }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @($null, 'unrelated made-up words', $Quote)) -Profile home
+        $r.Ok | Should -BeFalse
+        @($r.Findings | ForEach-Object { '{0}:{1}:{2}' -f $_.File, $_.Line, $_.Rule }) | Should -Be @('n.md:2:house-quote-8')
+        Get-FindingsText $r | Should -Not -Match 'owl'
+    }
+
+    It 'refuses a quote <Case>' -ForEach @(
+        @{ Case = 'in other letter case'; Text = ('PAINT the ' + "Owl's shed " + 'teal > "by noon"') }
+        @{ Case = 'with curly quote marks'; Text = ('paint the owl' + [char]0x2019 + 's shed teal > ' + [char]0x201C + 'by noon' + [char]0x201D) }
+        @{ Case = 'wrapped in a comment'; Text = ("# paint the`n#   owl's " + "shed teal >`n# `"by noon`"") }
+        @{ Case = 'inside a JSON string'; Text = ('{"a":"paint the ' + "owl's shed " + 'teal > \"by noon\""}') }
+    ) {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'n.md' = "$Text`n" }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @($Quote)) -Profile home
+        @($r.Findings).Rule | Should -Be @('house-quote-4')
+        $r.Findings[0].Line | Should -Be 1
+    }
+
+    It 'refuses a quote in a commit message, staged content and a draft message' {
+        $local = New-HouseLocalDir -Words @($Quote)
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" } -Message "Change`n`n$Quote"
+        @((Invoke-Scrub -Repo $repo -LocalDir $local -Profile home).Findings).Rule | Should -Be @('house-quote-4')
+        [IO.File]::WriteAllText((Join-Path $repo 'a.txt'), "$Quote`n")
+        git -C $repo add a.txt
+        @((Invoke-Scrub -Repo $repo -LocalDir $local -Profile home -Staged -Message $Quote).Findings).File | Should -Be @('a.txt', 'commit message')
+    }
+
+    It 'refuses the text of an option Jordan ticked' {
+        $option = 'Anything that ' + 'moves the owl'
+        $note = '<!-- ' + (@{ source = @{ words = 'Owls'; optionText = $option } } | ConvertTo-Json -Compress) + ' -->'
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "$option`n" }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @() -Extra @('- [owls] (limit) Owls.', $note)) -Profile home
+        @($r.Findings).Rule | Should -Be @('house-quote-4')
+    }
+
+    It 'counts quotes of 12 characters and up' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = ('teal ' + "owl ab`n" + 'teal ' + "owl abc`n") }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @(('teal ' + 'owl ab'), ('teal ' + 'owl abc'))) -Profile home
+        @($r.Findings | ForEach-Object { '{0}:{1}' -f $_.Line, $_.Rule }) | Should -Be @('2:house-quote-6')
+    }
+
+    It 'passes text that holds no quote' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "A made-up rule. The owl's shed is teal.`n" }
+        (Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @($Quote)) -Profile home).Ok | Should -BeTrue
+    }
+
+    It 'refuses on home, and not on work, when the list is <Case>' -ForEach @(
+        @{ Case = 'missing'; Text = $null }
+        @{ Case = 'without source lines'; Text = "# Rules`n`n- [made-up-rule] (jordan) A made-up rule.`n" }
+    ) {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
+        $local = New-HouseLocalDir -Words @()
+        [IO.File]::WriteAllText((Join-Path $local 'scrub.txt'), 'Initech' + 'Labs')
+        $list = Join-Path (Split-Path -Parent $local) 'rules' 'house' 'rules.md'
+        if ($null -eq $Text) { Remove-Item -LiteralPath $list } else { [IO.File]::WriteAllText($list, $Text) }
+        @((Invoke-Scrub -Repo $repo -LocalDir $local -Profile home).Findings).Rule | Should -Be @('house-list-missing')
+        (Invoke-Scrub -Repo $repo -LocalDir $local -Profile work).Ok | Should -BeTrue
+    }
+
+    It 'refuses when a source line of the list cannot be read, without printing it' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @('some made-up words') -Extra @('- [x] (jordan) X.', ('<!-- {"source": ' + 'owl -->'))) -Profile home
+        $r.Ok | Should -BeFalse
+        @($r.Findings | ForEach-Object { '{0}:{1}' -f $_.Line, $_.Rule }) | Should -Be @('6:house-list-unreadable')
+        Get-FindingsText $r | Should -Not -Match 'owl'
     }
 }
 
@@ -474,6 +583,22 @@ Describe 'pre-push hook end to end' {
         $r = Invoke-Push $Clone @('other')
         $r.Code | Should -Not -Be 0
         Test-RemoteRef 'other' | Should -BeFalse
+    }
+
+    It 'blocks a push that holds a quote from the house list, without printing the quote' {
+        $quote = 'never repaint ' + 'the heron pond'
+        $list = Set-HouseList -LocalDir $HookLocal -Words @($quote)
+        try {
+            Add-TestCommit -Repo $Worktree -Files @{ 'q.txt' = "he said: $quote`n" }
+            $r = Invoke-Push $Worktree @('feature')
+            $r.Code | Should -Not -Be 0
+            $r.Text | Should -Match 'q\.txt:1 house-quote-4'
+            $r.Text | Should -Not -Match 'heron'
+        }
+        finally {
+            Set-HouseList -LocalDir $HookLocal -Words @($PlainQuote) | Out-Null
+            git -C $Worktree reset -q --hard HEAD~1
+        }
     }
 
     It 'lets a branch delete through without scanning' {
