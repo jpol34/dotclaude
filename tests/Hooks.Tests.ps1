@@ -172,13 +172,15 @@ Describe 'mcp-browser-reaper hook' {
             [pscustomobject]@{ Out = @($out); Log = $lines }
         }
     }
-    AfterAll { Remove-Variable ReaperTestLive, ReaperTestFixture, ReaperTestOrder, ReaperTestReads -Scope Global -ErrorAction SilentlyContinue }
+    AfterAll { Remove-Variable ReaperTestLive, ReaperTestFixture, ReaperTestOrder, ReaperTestReads, ReaperTestAccess, ReaperTestHandleThrows -Scope Global -ErrorAction SilentlyContinue }
     # The mocks run inside the reaper script's scope, so their state lives in globals.
     BeforeEach {
         Mock Stop-Same {}
         # The live view the reaper re-reads before each stop: by default every fixture id is alive and unchanged.
         $global:ReaperTestLive = @{}
         $global:ReaperTestReads = [System.Collections.Generic.List[object]]::new()
+        $global:ReaperTestAccess = [System.Collections.Generic.List[string]]::new()
+        $global:ReaperTestHandleThrows = @()
         Mock Get-Process {
             if ($global:ReaperTestLive.ContainsKey([int]$Id[0])) {
                 $o = $global:ReaperTestLive[[int]$Id[0]]
@@ -187,7 +189,15 @@ Describe 'mcp-browser-reaper hook' {
             }
             $f = @($global:ReaperTestFixture | Where-Object { [int]$_.ProcessId -eq [int]$Id[0] }) | Select-Object -Last 1
             if (-not $f) { throw 'gone' }
-            $o = [pscustomobject]@{ Id = [int]$Id[0]; ProcessName = [IO.Path]::GetFileNameWithoutExtension($f.Name); StartTime = $f.CreationDate; Handle = [IntPtr]1 }
+            # Each property read is recorded as '<what>:<id>', so a test can check the handle is pinned before anything else.
+            $o = [pscustomobject]@{ Id = [int]$Id[0]; RealName = [IO.Path]::GetFileNameWithoutExtension($f.Name); RealStart = $f.CreationDate }
+            $o | Add-Member ScriptProperty ProcessName { $global:ReaperTestAccess.Add("name:$($this.Id)"); $this.RealName }
+            $o | Add-Member ScriptProperty StartTime { $global:ReaperTestAccess.Add("start:$($this.Id)"); $this.RealStart }
+            $o | Add-Member ScriptMethod get_Handle {
+                $global:ReaperTestAccess.Add("handle:$($this.Id)")
+                if ($global:ReaperTestHandleThrows -contains $this.Id) { throw 'access denied' }
+                [IntPtr]1
+            }
             $global:ReaperTestReads.Add($o)
             $o
         }
@@ -339,6 +349,30 @@ Describe 'mcp-browser-reaper hook' {
         $r = Invoke-Reaper (Get-Chain -NoOwner)
         $global:ReaperTestOrder.Count | Should -Be 3
         @($r.Log | Where-Object { $_ -match 'stopped' }).Count | Should -Be 3
+    }
+
+    It 'reads each process''s handle before its name and start time, and before stopping it' {
+        Mock Stop-Same { $global:ReaperTestAccess.Add("stop:$($Process.Id)") }
+        Invoke-Reaper (Get-Chain -NoOwner) | Out-Null
+        Should -Invoke Stop-Same -Times 3 -Exactly
+        $acc = @($global:ReaperTestAccess)
+        foreach ($id in 90000010, 90000011, 90000012) {
+            $h = [array]::IndexOf($acc, "handle:$id")
+            $h | Should -BeGreaterOrEqual 0
+            foreach ($later in "name:$id", "start:$id", "stop:$id") {
+                [array]::IndexOf($acc, $later) | Should -BeGreaterThan $h -Because "$later comes after the handle read"
+            }
+        }
+    }
+
+    It 'stops nothing and logs nothing for a process whose handle read throws, and exits 0' {
+        $global:ReaperTestHandleThrows = @(90000011)
+        $r = Invoke-Reaper (Get-Chain -NoOwner)
+        $LASTEXITCODE | Should -Not -BeGreaterThan 0
+        Should -Invoke Stop-Same -Times 0 -Exactly -ParameterFilter { $Process.Id -eq 90000011 }
+        Should -Invoke Stop-Same -Times 2 -Exactly
+        @($r.Log | Where-Object { $_ -match '\b90000011\b' }).Count | Should -Be 0
+        @($r.Out | Where-Object { $_ -match '\b90000011\b' }).Count | Should -Be 0
     }
 
     It 'leaves a live browser alone when the clock stepped back between its owner''s start and its own' {
