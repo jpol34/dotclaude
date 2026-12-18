@@ -41,22 +41,26 @@ try {
         $p.Name -match '^claude(\.exe)?$' -or ($p.Name -eq 'node.exe' -and "$($p.CommandLine)" -match '@anthropic-ai[\\/]claude-code')
     }
     # True only when the chain is known to break at the root: its parent id names no process, or names one that
-    # started after it.
+    # started more than 60 s after it. The margin keeps a backward clock step from making a live owner look reused.
     function Test-Orphan($root) {
         if ($null -eq $root.CreationDate) { return $false }
         $parent = $byId[[int]$root.ParentProcessId]
         if ($null -eq $parent) { return $true }
         if ($null -eq $parent.CreationDate) { return $false }
-        $parent.CreationDate -gt $root.CreationDate
+        $parent.CreationDate -gt $root.CreationDate.AddSeconds(60)
     }
     # Re-reads the id and returns the live process only if its name and start time still match the snapshot.
+    # Opening the handle first pins the process, so its pid can't be reused between this check and the stop.
     function Get-SameProcess($snap) {
-        try { $live = Get-Process -Id ([int]$snap.ProcessId) -ErrorAction Stop } catch { return $null }
+        try { $live = Get-Process -Id ([int]$snap.ProcessId) -ErrorAction Stop; $null = $live.Handle } catch { return $null }
         if ("$($live.ProcessName).exe" -ne $snap.Name) { return $null }
         if ($null -eq $live.StartTime -or $null -eq $snap.CreationDate) { return $null }
         if ([math]::Abs(([datetime]$live.StartTime - [datetime]$snap.CreationDate).TotalMilliseconds) -gt 1) { return $null }
         $live
     }
+
+    # Stops through the pinned process object, never by looking the id up again.
+    function Stop-Same($Process) { $Process.Kill() }
 
     $chromes = @($Processes | Where-Object { Test-ToolChrome $_ })
     $roots = @($chromes | Where-Object { $parent = Get-Parent $_; -not ($parent -and (Test-ToolChrome $parent)) })
@@ -90,7 +94,7 @@ try {
             $live = Get-SameProcess $c
             if (-not $live) { continue }
             try {
-                Stop-Process -Id ([int]$live.Id) -Force -ErrorAction Stop
+                Stop-Same $live
                 $lines.Add("$now stopped $($c.ProcessId) $profileDir")
             } catch { }
         }

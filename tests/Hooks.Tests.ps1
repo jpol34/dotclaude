@@ -161,6 +161,8 @@ Describe 'mcp-browser-reaper hook' {
             $list += New-Proc 90000012 90000010 'chrome.exe' "chrome.exe --type=gpu-process $script:Udd" 3
             $list
         }
+        # Mock needs the command to exist here; the mock's alias wins over the reaper's own Stop-Same.
+        function Stop-Same($Process) { }
         function Invoke-Reaper {
             param($Processes, [switch]$DryRun)
             $global:ReaperTestFixture = @($Processes)
@@ -170,12 +172,13 @@ Describe 'mcp-browser-reaper hook' {
             [pscustomobject]@{ Out = @($out); Log = $lines }
         }
     }
-    AfterAll { Remove-Variable ReaperTestLive, ReaperTestFixture, ReaperTestOrder -Scope Global -ErrorAction SilentlyContinue }
+    AfterAll { Remove-Variable ReaperTestLive, ReaperTestFixture, ReaperTestOrder, ReaperTestReads -Scope Global -ErrorAction SilentlyContinue }
     # The mocks run inside the reaper script's scope, so their state lives in globals.
     BeforeEach {
-        Mock Stop-Process {}
+        Mock Stop-Same {}
         # The live view the reaper re-reads before each stop: by default every fixture id is alive and unchanged.
         $global:ReaperTestLive = @{}
+        $global:ReaperTestReads = [System.Collections.Generic.List[object]]::new()
         Mock Get-Process {
             if ($global:ReaperTestLive.ContainsKey([int]$Id[0])) {
                 $o = $global:ReaperTestLive[[int]$Id[0]]
@@ -184,20 +187,22 @@ Describe 'mcp-browser-reaper hook' {
             }
             $f = @($global:ReaperTestFixture | Where-Object { [int]$_.ProcessId -eq [int]$Id[0] }) | Select-Object -Last 1
             if (-not $f) { throw 'gone' }
-            [pscustomobject]@{ Id = [int]$Id[0]; ProcessName = [IO.Path]::GetFileNameWithoutExtension($f.Name); StartTime = $f.CreationDate }
+            $o = [pscustomobject]@{ Id = [int]$Id[0]; ProcessName = [IO.Path]::GetFileNameWithoutExtension($f.Name); StartTime = $f.CreationDate; Handle = [IntPtr]1 }
+            $global:ReaperTestReads.Add($o)
+            $o
         }
     }
 
     It 'leaves a live session''s browser alone and logs nothing' {
         $r = Invoke-Reaper (Get-Chain)
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
         $r.Out | Should -BeNullOrEmpty
         $r.Log | Should -BeNullOrEmpty
     }
 
     It 'logs one case-B line for a live owner whose claude ancestor is gone, and stops nothing' {
         $r = Invoke-Reaper (Get-Chain -NoClaude)
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
         $r.Log.Count | Should -Be 1
         $r.Log[0] | Should -Match 'case-B'
         $r.Log[0] | Should -Match '\b90000005\b'
@@ -207,36 +212,36 @@ Describe 'mcp-browser-reaper hook' {
         $suite = 'chrome.exe --user-data-dir=C:\Users\x\AppData\Local\Temp\pw-1 C:\Users\x\AppData\Local\ms-playwright\chromium-1200\chrome.exe'
         $procs = @((New-Proc 90000020 90000099 'chrome.exe' $suite 5), (New-Proc 90000021 1 'node.exe' 'node vitest' 0), (New-Proc 90000022 90000021 'chrome.exe' $suite 5))
         $r = Invoke-Reaper $procs
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
         $r.Log | Should -BeNullOrEmpty
     }
 
     It 'stops an orphan root and its children by id, one log line each' {
         $r = Invoke-Reaper (Get-Chain -NoOwner)
         foreach ($want in 90000010, 90000011, 90000012) {
-            Should -Invoke Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq $want }
+            Should -Invoke Stop-Same -Times 1 -Exactly -ParameterFilter { $Process.Id -eq $want }
             @($r.Log | Where-Object { $_ -match "\b$want\b" }).Count | Should -Be 1
             @($r.Out | Where-Object { $_ -match "\b$want\b" }).Count | Should -Be 1
         }
-        Should -Invoke Stop-Process -Times 3 -Exactly
+        Should -Invoke Stop-Same -Times 3 -Exactly
         $r.Log[0] | Should -Match 'ms-playwright-mcp\\mcp-chrome-abc'
     }
 
     It 'with -DryRun lists the orphan and stops nothing' {
         $r = Invoke-Reaper (Get-Chain -NoOwner) -DryRun
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
         @($r.Out | Where-Object { $_ -match '\b90000010\b' }).Count | Should -Be 1
     }
 
     It 'does not take a reused owner pid for the owner, and leaves the reusing process alone' {
         $procs = @(Get-Chain -NoOwner) + @(New-Proc 90000005 1 'node.exe' 'node C:\x\node_modules\@playwright\mcp\cli.js' 30)
         $r = Invoke-Reaper $procs
-        Should -Invoke Stop-Process -Times 3 -Exactly
-        Should -Invoke Stop-Process -Times 0 -Exactly -ParameterFilter { $Id -eq 90000005 }
+        Should -Invoke Stop-Same -Times 3 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly -ParameterFilter { $Process.Id -eq 90000005 }
     }
 
     It 'skips a process that exited before the stop' {
-        Mock Stop-Process { throw 'gone' } -ParameterFilter { $Id -eq 90000011 }
+        Mock Stop-Same { throw 'gone' } -ParameterFilter { $Process.Id -eq 90000011 }
         $r = Invoke-Reaper (Get-Chain -NoOwner)
         @($r.Log | Where-Object { $_ -match '\b90000011\b' }).Count | Should -Be 0
         @($r.Log | Where-Object { $_ -match '\b90000012\b' }).Count | Should -Be 1
@@ -250,14 +255,14 @@ Describe 'mcp-browser-reaper hook' {
             $r = Invoke-Reaper $procs
             $r.Out | Should -BeNullOrEmpty
         }
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
     }
 
     It 'leaves a live owner alone when its command line is unreadable' {
         $procs = @((New-Proc 90000001 1 'claude.exe' 'claude' 0), (New-Proc 90000005 90000001 'node.exe' $null 1)) + @(Get-Chain -NoOwner -NoClaude)
         $procs[1].CommandLine = $null
         $r = Invoke-Reaper $procs
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
         $r.Out | Should -BeNullOrEmpty
     }
 
@@ -266,12 +271,12 @@ Describe 'mcp-browser-reaper hook' {
         Invoke-Reaper $a | Out-Null
         $b = @(Get-Chain); ($b | Where-Object ProcessId -eq 90000005).CreationDate = $null
         Invoke-Reaper $b | Out-Null
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
     }
 
     It 'stops the children before the root' {
         $global:ReaperTestOrder = [System.Collections.Generic.List[int]]::new()
-        Mock Stop-Process { $global:ReaperTestOrder.Add([int]$Id[0]) }
+        Mock Stop-Same { $global:ReaperTestOrder.Add([int]$Process.Id) }
         Invoke-Reaper (Get-Chain -NoOwner) | Out-Null
         $global:ReaperTestOrder.Count | Should -Be 3
         $global:ReaperTestOrder[2] | Should -Be 90000010
@@ -281,15 +286,15 @@ Describe 'mcp-browser-reaper hook' {
         $global:ReaperTestLive[90000011] = [pscustomobject]@{ Id = 90000011; ProcessName = 'node'; StartTime = $script:T0.AddMinutes(40) }
         $global:ReaperTestLive[90000012] = [pscustomobject]@{ Id = 90000012; ProcessName = 'chrome'; StartTime = $script:T0.AddMinutes(40) }
         $r = Invoke-Reaper (Get-Chain -NoOwner)
-        Should -Invoke Stop-Process -Times 1 -Exactly
-        Should -Invoke Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq 90000010 }
+        Should -Invoke Stop-Same -Times 1 -Exactly
+        Should -Invoke Stop-Same -Times 1 -Exactly -ParameterFilter { $Process.Id -eq 90000010 }
         @($r.Log | Where-Object { $_ -match '\b9000001[12]\b' }).Count | Should -Be 0
     }
 
     It 'skips a process that is gone at the re-read' {
         $global:ReaperTestLive[90000011] = $null
         Invoke-Reaper (Get-Chain -NoOwner) | Out-Null
-        Should -Invoke Stop-Process -Times 2 -Exactly
+        Should -Invoke Stop-Same -Times 2 -Exactly
     }
 
     It 'matches only a profile folder of the browser tool' {
@@ -300,21 +305,21 @@ Describe 'mcp-browser-reaper hook' {
             $r = Invoke-Reaper @(New-Proc 90000020 90000099 'chrome.exe' $cmd 5)
             $r.Out | Should -BeNullOrEmpty
         }
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
         foreach ($cmd in @(
                 'chrome.exe "--user-data-dir=C:\Users\a b\AppData\Local\ms-playwright-mcp\mcp-chrome-0a873a1" --x',
                 'chrome.exe --user-data-dir="C:\Users\a b\AppData\Local\ms-playwright-mcp\mcp-chrome-0a873a1" --x')) {
             $r = Invoke-Reaper @(New-Proc 90000020 90000099 'chrome.exe' $cmd 5)
             $r.Log[0] | Should -Match 'C:\\Users\\a b\\AppData\\Local\\ms-playwright-mcp\\mcp-chrome-0a873a1$'
         }
-        Should -Invoke Stop-Process -Times 2 -Exactly
+        Should -Invoke Stop-Same -Times 2 -Exactly
     }
 
     It 'logs no case-B line for a live session whose claude runs as node.exe' {
         $procs = @(Get-Chain -NoClaude) + @(New-Proc 90000001 1 'node.exe' 'node C:\npm\node_modules\@anthropic-ai\claude-code\cli.js' 0)
         $r = Invoke-Reaper $procs
         $r.Log | Should -BeNullOrEmpty
-        Should -Invoke Stop-Process -Times 0 -Exactly
+        Should -Invoke Stop-Same -Times 0 -Exactly
     }
 
     It 'exits 0 with no output when the process query throws' {
@@ -328,7 +333,28 @@ Describe 'mcp-browser-reaper hook' {
         $child | Should -BeNullOrEmpty
     }
 
-    It 'stops only by id, never by image name' {
+        It 'stops the re-read process object itself, which holds the handle' {
+        $global:ReaperTestOrder = [System.Collections.Generic.List[int]]::new()
+        Mock Stop-Same { if (-not $global:ReaperTestReads.Contains($Process)) { throw 'not the re-read object' }; $global:ReaperTestOrder.Add([int]$Process.Id) }
+        $r = Invoke-Reaper (Get-Chain -NoOwner)
+        $global:ReaperTestOrder.Count | Should -Be 3
+        @($r.Log | Where-Object { $_ -match 'stopped' }).Count | Should -Be 3
+    }
+
+    It 'leaves a live browser alone when the clock stepped back between its owner''s start and its own' {
+        $procs = @((New-Proc 90000001 1 'claude.exe' 'claude' 0), (New-Proc 90000005 90000001 'node.exe' 'node C:\x\node_modules\@playwright\mcp\cli.js' 1))
+        $chrome = New-Proc 90000010 90000005 'chrome.exe' "chrome.exe $script:Udd" 1
+        $chrome.CreationDate = $script:T0.AddMinutes(1).AddSeconds(-10)
+        $procs += $chrome
+        $r = Invoke-Reaper $procs -DryRun
+        $r.Out | Should -BeNullOrEmpty
+        $procs[1].CreationDate = $script:T0.AddMinutes(1).AddSeconds(2)
+        $chrome.CreationDate = $script:T0.AddMinutes(1)
+        $r = Invoke-Reaper $procs -DryRun
+        $r.Out | Should -BeNullOrEmpty
+    }
+
+It 'stops only by id, never by image name' {
         $text = Get-Content -Raw $script:Reaper
         $text | Should -Not -Match '-Name\b'
         $text | Should -Not -Match 'taskkill\s+/im'
