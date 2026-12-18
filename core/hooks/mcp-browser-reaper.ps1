@@ -51,8 +51,10 @@ try {
     }
     # Re-reads the id and returns the live process only if its name and start time still match the snapshot.
     # Opening the handle first pins the process, so its pid can't be reused between this check and the stop.
+    # get_Handle() rather than .Handle: PowerShell turns a property getter's exception into $null, and an
+    # unopened handle would leave Kill() to open its own at kill time.
     function Get-SameProcess($snap) {
-        try { $live = Get-Process -Id ([int]$snap.ProcessId) -ErrorAction Stop; $null = $live.Handle } catch { return $null }
+        try { $live = Get-Process -Id ([int]$snap.ProcessId) -ErrorAction Stop; $null = $live.get_Handle() } catch { return $null }
         if ("$($live.ProcessName).exe" -ne $snap.Name) { return $null }
         if ($null -eq $live.StartTime -or $null -eq $snap.CreationDate) { return $null }
         if ([math]::Abs(([datetime]$live.StartTime - [datetime]$snap.CreationDate).TotalMilliseconds) -gt 1) { return $null }
