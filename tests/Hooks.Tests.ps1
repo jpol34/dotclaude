@@ -135,3 +135,118 @@ Describe 'stop-guard hook' {
         $wrong | Should -Be 0 -Because 'mismatched lines are counted, not printed, since the file holds private messages'
     }
 }
+
+Describe 'mcp-browser-reaper hook' {
+    BeforeAll {
+        $script:Reaper = Join-Path $script:RepoRoot 'core' 'hooks' 'mcp-browser-reaper.ps1'
+        $script:T0 = [datetime]'2026-12-18T09:00:00'
+        $script:Udd = '--user-data-dir=C:\Users\x\AppData\Local\ms-playwright-mcp\mcp-chrome-abc'
+        # Ids far above any real Windows pid, so nothing here can name a live process.
+        function New-Proc {
+            param([int]$Id, [int]$Parent, [string]$Name, [string]$Cmd = '', [int]$Minute = 0)
+            [pscustomobject]@{ ProcessId = $Id; ParentProcessId = $Parent; Name = $Name; CommandLine = $Cmd; CreationDate = $script:T0.AddMinutes($Minute) }
+        }
+        function Get-Chain {
+            param([switch]$NoClaude, [switch]$NoOwner)
+            $list = @()
+            if (-not $NoClaude) { $list += New-Proc 90000001 1 'claude.exe' 'claude' 0 }
+            if (-not $NoOwner) {
+                $list += New-Proc 90000002 90000001 'cmd.exe' 'cmd /c npx @playwright/mcp' 1
+                $list += New-Proc 90000003 90000002 'node.exe' 'node npx-cli.js @playwright/mcp@latest' 1
+                $list += New-Proc 90000004 90000003 'cmd.exe' 'cmd /c playwright-mcp' 1
+                $list += New-Proc 90000005 90000004 'node.exe' 'node C:\npm-cache\_npx\x\node_modules\@playwright\mcp\cli.js' 2
+            }
+            $list += New-Proc 90000010 90000005 'chrome.exe' "chrome.exe $script:Udd --remote-debugging-pipe" 3
+            $list += New-Proc 90000011 90000010 'chrome.exe' "chrome.exe --type=renderer $script:Udd" 3
+            $list += New-Proc 90000012 90000010 'chrome.exe' "chrome.exe --type=gpu-process $script:Udd" 3
+            $list
+        }
+        function Invoke-Reaper {
+            param($Processes, [switch]$DryRun)
+            $log = Join-Path $TestDrive ('reaper-' + [guid]::NewGuid().ToString('N') + '.log')
+            $out = & $script:Reaper -Processes $Processes -LogPath $log -DryRun:$DryRun
+            $lines = @(if (Test-Path $log) { Get-Content $log })
+            [pscustomobject]@{ Out = @($out); Log = $lines }
+        }
+    }
+    BeforeEach { Mock Stop-Process {} }
+
+    It 'leaves a live session''s browser alone and logs nothing' {
+        $r = Invoke-Reaper (Get-Chain)
+        Should -Invoke Stop-Process -Times 0 -Exactly
+        $r.Out | Should -BeNullOrEmpty
+        $r.Log | Should -BeNullOrEmpty
+    }
+
+    It 'logs one case-B line for a live owner whose claude ancestor is gone, and stops nothing' {
+        $r = Invoke-Reaper (Get-Chain -NoClaude)
+        Should -Invoke Stop-Process -Times 0 -Exactly
+        $r.Log.Count | Should -Be 1
+        $r.Log[0] | Should -Match 'case-B'
+        $r.Log[0] | Should -Match '\b90000005\b'
+    }
+
+    It 'never matches a test-suite browser, with or without a live parent' {
+        $suite = 'chrome.exe --user-data-dir=C:\Users\x\AppData\Local\Temp\pw-1 C:\Users\x\AppData\Local\ms-playwright\chromium-1200\chrome.exe'
+        $procs = @((New-Proc 90000020 90000099 'chrome.exe' $suite 5), (New-Proc 90000021 1 'node.exe' 'node vitest' 0), (New-Proc 90000022 90000021 'chrome.exe' $suite 5))
+        $r = Invoke-Reaper $procs
+        Should -Invoke Stop-Process -Times 0 -Exactly
+        $r.Log | Should -BeNullOrEmpty
+    }
+
+    It 'stops an orphan root and its children by id, one log line each' {
+        $r = Invoke-Reaper (Get-Chain -NoOwner)
+        foreach ($want in 90000010, 90000011, 90000012) {
+            Should -Invoke Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq $want }
+            @($r.Log | Where-Object { $_ -match "\b$want\b" }).Count | Should -Be 1
+            @($r.Out | Where-Object { $_ -match "\b$want\b" }).Count | Should -Be 1
+        }
+        Should -Invoke Stop-Process -Times 3 -Exactly
+        $r.Log[0] | Should -Match 'ms-playwright-mcp\\mcp-chrome-abc'
+    }
+
+    It 'with -DryRun lists the orphan and stops nothing' {
+        $r = Invoke-Reaper (Get-Chain -NoOwner) -DryRun
+        Should -Invoke Stop-Process -Times 0 -Exactly
+        @($r.Out | Where-Object { $_ -match '\b90000010\b' }).Count | Should -Be 1
+    }
+
+    It 'does not take a reused owner pid for the owner, and leaves the reusing process alone' {
+        $procs = @(Get-Chain -NoOwner) + @(New-Proc 90000005 1 'node.exe' 'node C:\x\node_modules\@playwright\mcp\cli.js' 30)
+        $r = Invoke-Reaper $procs
+        Should -Invoke Stop-Process -Times 3 -Exactly
+        Should -Invoke Stop-Process -Times 0 -Exactly -ParameterFilter { $Id -eq 90000005 }
+    }
+
+    It 'skips a process that exited before the stop' {
+        Mock Stop-Process { throw 'gone' } -ParameterFilter { $Id -eq 90000011 }
+        $r = Invoke-Reaper (Get-Chain -NoOwner)
+        @($r.Log | Where-Object { $_ -match '\b90000011\b' }).Count | Should -Be 0
+        @($r.Log | Where-Object { $_ -match '\b90000012\b' }).Count | Should -Be 1
+    }
+
+    It 'exits 0 with no output when the process query throws' {
+        $log = Join-Path $TestDrive 'throw.log'
+        Mock Get-CimInstance { throw 'cim down' }
+        $out = & $script:Reaper -LogPath $log
+        $out | Should -BeNullOrEmpty
+        Test-Path $log | Should -BeFalse
+        $child = pwsh -NoProfile -Command "function Get-CimInstance { throw 'x' }; & '$script:Reaper' -LogPath '$log'; exit `$LASTEXITCODE"
+        $LASTEXITCODE | Should -Be 0
+        $child | Should -BeNullOrEmpty
+    }
+
+    It 'stops only by id, never by image name' {
+        $text = Get-Content -Raw $script:Reaper
+        $text | Should -Not -Match '-Name\b'
+        $text | Should -Not -Match 'taskkill\s+/im'
+    }
+
+    It 'is registered on SessionStart for startup only, with a timeout' {
+        $s = Get-Content -Raw (Join-Path $script:RepoRoot 'core' 'settings.json') | ConvertFrom-Json
+        $entry = @($s.hooks.SessionStart | Where-Object { $_.hooks.command -match 'mcp-browser-reaper' })
+        $entry.Count | Should -Be 1
+        $entry[0].matcher | Should -Be 'startup'
+        $entry[0].hooks[0].timeout | Should -BeGreaterThan 0
+    }
+}
