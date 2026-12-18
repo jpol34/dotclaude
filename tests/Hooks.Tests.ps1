@@ -163,13 +163,30 @@ Describe 'mcp-browser-reaper hook' {
         }
         function Invoke-Reaper {
             param($Processes, [switch]$DryRun)
+            $global:ReaperTestFixture = @($Processes)
             $log = Join-Path $TestDrive ('reaper-' + [guid]::NewGuid().ToString('N') + '.log')
             $out = & $script:Reaper -Processes $Processes -LogPath $log -DryRun:$DryRun
             $lines = @(if (Test-Path $log) { Get-Content $log })
             [pscustomobject]@{ Out = @($out); Log = $lines }
         }
     }
-    BeforeEach { Mock Stop-Process {} }
+    AfterAll { Remove-Variable ReaperTestLive, ReaperTestFixture, ReaperTestOrder -Scope Global -ErrorAction SilentlyContinue }
+    # The mocks run inside the reaper script's scope, so their state lives in globals.
+    BeforeEach {
+        Mock Stop-Process {}
+        # The live view the reaper re-reads before each stop: by default every fixture id is alive and unchanged.
+        $global:ReaperTestLive = @{}
+        Mock Get-Process {
+            if ($global:ReaperTestLive.ContainsKey([int]$Id[0])) {
+                $o = $global:ReaperTestLive[[int]$Id[0]]
+                if ($null -eq $o) { throw 'gone' }
+                return $o
+            }
+            $f = @($global:ReaperTestFixture | Where-Object { [int]$_.ProcessId -eq [int]$Id[0] }) | Select-Object -Last 1
+            if (-not $f) { throw 'gone' }
+            [pscustomobject]@{ Id = [int]$Id[0]; ProcessName = [IO.Path]::GetFileNameWithoutExtension($f.Name); StartTime = $f.CreationDate }
+        }
+    }
 
     It 'leaves a live session''s browser alone and logs nothing' {
         $r = Invoke-Reaper (Get-Chain)
@@ -223,6 +240,81 @@ Describe 'mcp-browser-reaper hook' {
         $r = Invoke-Reaper (Get-Chain -NoOwner)
         @($r.Log | Where-Object { $_ -match '\b90000011\b' }).Count | Should -Be 0
         @($r.Log | Where-Object { $_ -match '\b90000012\b' }).Count | Should -Be 1
+    }
+
+    It 'leaves a live owner alone when it is not a recognised node, such as Claude.exe or bun.exe' {
+        foreach ($owner in @(
+                (New-Proc 90000005 90000001 'Claude.exe' '"C:\x\Claude.exe" C:\x\node_modules\@playwright\mcp\cli.js' 1),
+                (New-Proc 90000005 90000001 'bun.exe' 'bun x @playwright/mcp@latest' 1))) {
+            $procs = @((New-Proc 90000001 1 'claude.exe' 'claude' 0), $owner) + @(Get-Chain -NoOwner -NoClaude)
+            $r = Invoke-Reaper $procs
+            $r.Out | Should -BeNullOrEmpty
+        }
+        Should -Invoke Stop-Process -Times 0 -Exactly
+    }
+
+    It 'leaves a live owner alone when its command line is unreadable' {
+        $procs = @((New-Proc 90000001 1 'claude.exe' 'claude' 0), (New-Proc 90000005 90000001 'node.exe' $null 1)) + @(Get-Chain -NoOwner -NoClaude)
+        $procs[1].CommandLine = $null
+        $r = Invoke-Reaper $procs
+        Should -Invoke Stop-Process -Times 0 -Exactly
+        $r.Out | Should -BeNullOrEmpty
+    }
+
+    It 'stops nothing when the root or its parent has no start time' {
+        $a = @(Get-Chain); ($a | Where-Object ProcessId -eq 90000010).CreationDate = $null
+        Invoke-Reaper $a | Out-Null
+        $b = @(Get-Chain); ($b | Where-Object ProcessId -eq 90000005).CreationDate = $null
+        Invoke-Reaper $b | Out-Null
+        Should -Invoke Stop-Process -Times 0 -Exactly
+    }
+
+    It 'stops the children before the root' {
+        $global:ReaperTestOrder = [System.Collections.Generic.List[int]]::new()
+        Mock Stop-Process { $global:ReaperTestOrder.Add([int]$Id[0]) }
+        Invoke-Reaper (Get-Chain -NoOwner) | Out-Null
+        $global:ReaperTestOrder.Count | Should -Be 3
+        $global:ReaperTestOrder[2] | Should -Be 90000010
+    }
+
+    It 'does not stop a pid that now names a different process' {
+        $global:ReaperTestLive[90000011] = [pscustomobject]@{ Id = 90000011; ProcessName = 'node'; StartTime = $script:T0.AddMinutes(40) }
+        $global:ReaperTestLive[90000012] = [pscustomobject]@{ Id = 90000012; ProcessName = 'chrome'; StartTime = $script:T0.AddMinutes(40) }
+        $r = Invoke-Reaper (Get-Chain -NoOwner)
+        Should -Invoke Stop-Process -Times 1 -Exactly
+        Should -Invoke Stop-Process -Times 1 -Exactly -ParameterFilter { $Id -eq 90000010 }
+        @($r.Log | Where-Object { $_ -match '\b9000001[12]\b' }).Count | Should -Be 0
+    }
+
+    It 'skips a process that is gone at the re-read' {
+        $global:ReaperTestLive[90000011] = $null
+        Invoke-Reaper (Get-Chain -NoOwner) | Out-Null
+        Should -Invoke Stop-Process -Times 2 -Exactly
+    }
+
+    It 'matches only a profile folder of the browser tool' {
+        foreach ($cmd in @(
+                'chrome.exe --user-data-dir=C:\Users\x\MyProfile https://github.com/x/ms-playwright-mcp',
+                'chrome.exe --user-data-dir=C:\work\ms-playwright-mcp-tests\p',
+                'chrome.exe --user-data-dir="C:\work\ms-playwright-mcp-tests\mcp-chrome-abc"')) {
+            $r = Invoke-Reaper @(New-Proc 90000020 90000099 'chrome.exe' $cmd 5)
+            $r.Out | Should -BeNullOrEmpty
+        }
+        Should -Invoke Stop-Process -Times 0 -Exactly
+        foreach ($cmd in @(
+                'chrome.exe "--user-data-dir=C:\Users\a b\AppData\Local\ms-playwright-mcp\mcp-chrome-0a873a1" --x',
+                'chrome.exe --user-data-dir="C:\Users\a b\AppData\Local\ms-playwright-mcp\mcp-chrome-0a873a1" --x')) {
+            $r = Invoke-Reaper @(New-Proc 90000020 90000099 'chrome.exe' $cmd 5)
+            $r.Log[0] | Should -Match 'C:\\Users\\a b\\AppData\\Local\\ms-playwright-mcp\\mcp-chrome-0a873a1$'
+        }
+        Should -Invoke Stop-Process -Times 2 -Exactly
+    }
+
+    It 'logs no case-B line for a live session whose claude runs as node.exe' {
+        $procs = @(Get-Chain -NoClaude) + @(New-Proc 90000001 1 'node.exe' 'node C:\npm\node_modules\@anthropic-ai\claude-code\cli.js' 0)
+        $r = Invoke-Reaper $procs
+        $r.Log | Should -BeNullOrEmpty
+        Should -Invoke Stop-Process -Times 0 -Exactly
     }
 
     It 'exits 0 with no output when the process query throws' {
