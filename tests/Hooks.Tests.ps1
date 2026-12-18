@@ -81,3 +81,57 @@ Describe 'piped-git-guard hook' {
         $r.Err | Should -BeNullOrEmpty
     }
 }
+
+Describe 'stop-guard hook' {
+    BeforeAll {
+        $script:StopGuard = Join-Path $RepoRoot 'core' 'hooks' 'stop-guard.cjs'
+        function Invoke-StopGuard([string]$Raw) {
+            $out = $Raw | & node $script:StopGuard 2>&1
+            [pscustomobject]@{ Code = $LASTEXITCODE; Out = ($out -join "`n") }
+        }
+        function Test-Halt([string]$Prompt) {
+            $r = Invoke-StopGuard (@{ prompt = $Prompt } | ConvertTo-Json -Compress)
+            $r.Code | Should -Be 0
+            -not [string]::IsNullOrEmpty($r.Out)
+        }
+        $script:Replay = Join-Path $HOME '.claude' 'rules' 'house' 'replay' 'halts.json'
+    }
+
+    It 'halts on "<P>"' -ForEach @(
+        'Stop', 'Stop working', 'Stop working on this', 'But no stop', 'Stop. Ask me that again', 'halt', 'pause',
+        'What are you doing? Stop', 'Why are you still going, stop', 'Stop using the browser and wait for me',
+        "Stop checking, I'm done for tonight", 'Pause for now'
+    ).ForEach({ @{ P = $_ } }) {
+        Test-Halt $P | Should -BeTrue
+    }
+
+    It 'leaves "<P>" alone' -ForEach @(
+        "Don't stop", 'Keep going, no need to stop', 'Work through the night until I say stop',
+        "You can keep going, I'll say when to stop", 'stop asking me about tests', 'the stop hook is broken',
+        'Why does stop say that?',
+        'stop. Now please rework the parser so the tests cover every branch and the docs match'
+    ).ForEach({ @{ P = $_ } }) {
+        Test-Halt $P | Should -BeFalse
+    }
+
+    It 'the halt context is a halt instruction' {
+        $o = (Invoke-StopGuard (@{ prompt = 'Stop' } | ConvertTo-Json -Compress)).Out | ConvertFrom-Json
+        $o.hookSpecificOutput.hookEventName | Should -Be 'UserPromptSubmit'
+        $o.hookSpecificOutput.additionalContext | Should -BeLike '*halt*'
+    }
+
+    It 'exits 0 silently on bad input' -ForEach @(@{ Raw = 'not json' }, @{ Raw = '' }, @{ Raw = '{"prompt":null}' }) {
+        $r = Invoke-StopGuard $Raw
+        $r.Code | Should -Be 0
+        $r.Out | Should -BeNullOrEmpty
+    }
+
+    It 'agrees with every line of the private halts.json replay' {
+        if (-not (Test-Path $script:Replay)) { Set-ItResult -Skipped -Because 'the private replay file halts.json is absent'; return }
+        $rows = Get-Content -Raw $script:Replay | ConvertFrom-Json
+        $wrong = 0
+        foreach ($row in $rows) { if ((Test-Halt ([string]$row.text)) -ne [bool]$row.halt) { $wrong++ } }
+        $rows.Count | Should -BeGreaterThan 0
+        $wrong | Should -Be 0 -Because 'mismatched lines are counted, not printed, since the file holds private messages'
+    }
+}
