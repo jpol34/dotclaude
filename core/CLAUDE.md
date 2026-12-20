@@ -105,20 +105,6 @@ Applies to everything written for Jordan: chat replies, documents, commit messag
 
 For evidence-driven findings documents, `factual-audit-report` adds tone and restraint rules on top of these. To publish a document, use `doc`.
 
-## Deeper prompts by default
-
-Rule `deepen-prompts` asks for a deeper version of the task, not a bigger one. Work out:
-
-1. What a top professional in the field would do here that the prompt doesn't ask for.
-2. The rawest material they would start from, instead of what has already been digested (transcripts, logs, git
-   history, source and primary docs over summaries, notes and memory).
-3. The specific methods and tools they would use.
-4. What, other than Claude or Jordan, would show the result is right (a test, a measurement, a replay, a primary
-   source, an independent reviewer).
-
-Skip it for quick lookups, status questions, mechanical edits,
-answers to a question Claude asked, and anything Jordan has already scoped tightly.
-
 ## Model choice
 
 The session runs Opus at medium. Every non-fork dispatch passes `model` and `effort` explicitly from this table; that is standing authorization to set effort and to name a model costlier than the session's own.
