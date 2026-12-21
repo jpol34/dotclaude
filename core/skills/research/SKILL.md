@@ -11,7 +11,7 @@ See `reference.md` for why each step below is shaped the way it is; read it if a
 PROCESS
 
 1. Discuss
-State the topic and why it matters, in a sentence or two — what decision this research should inform. Treat scope as confirmed once the user has stated it. If it is genuinely vague, pick the most reasonable scope and state that assumption plainly in the question set's header, rather than pausing for clarification.
+State the topic and why it matters, in a sentence or two — what decision this research should inform. Treat scope as confirmed once the user has stated it. If the request could mean more than one product or surface (Claude chat or Claude Code, web or phone) and the answer changes what to research, ask that one question before dispatching. If it is vague in any other way, or no one can answer (a background run), pick the most reasonable scope and state that assumption plainly in the question set's header, rather than pausing for clarification.
 
 2. Draft the question set
 Write an exhaustive set of sub-questions covering the topic, grouped by theme (e.g. prior art/existing solutions, technical tradeoffs, cost/pricing, risks and failure modes, ecosystem/vendor landscape, what would change the answer). Aim for coverage, not padding — skip themes that don't apply rather than forcing a fixed template.
