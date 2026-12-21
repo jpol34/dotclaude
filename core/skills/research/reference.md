@@ -10,7 +10,9 @@ here appears in the post-split `SKILL.md`; none were dropped.
 
 1. Never auto-chain into a planning/interview step; end by handing back a report.
 2. State the topic and why it matters in 1-2 sentences. Treat scope as confirmed once stated. If
-   genuinely vague, pick the most reasonable scope and state the assumption.
+   the product or surface is ambiguous and it changes the research, ask that one question before
+   dispatching. If vague in any other way, or in a background run where no one can answer, pick the
+   most reasonable scope and state the assumption.
 3. Draft an exhaustive, theme-grouped question set. Skip inapplicable themes rather than forcing a
    fixed template.
 4. Carry the question list into the final report as its table of contents.
