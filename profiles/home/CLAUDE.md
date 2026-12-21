@@ -36,3 +36,5 @@ that as an open gap, not something already handled, if a task depends on it.
   chrome-devtools turned on.
 - `gh` CLI is also authenticated and works for anything the MCP does; use whichever is less
   overhead for the call at hand.
+- Jordan's avatar and project mark is in `jpol34/brand` (`~/projects/brand/dist`); copy files from
+  there.
