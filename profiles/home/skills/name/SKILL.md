@@ -27,6 +27,11 @@ defaults:
   for Rust, `github`, `appstore` for an app.
 - `gates`: checks a name must pass to be ranked at all, for example `["domain:com", "npm"]`. Every gate must also
   be in `checks`.
+- `keyNames`: the names of stored keys, which turn on the keyed lookups. `porkbunApiKey` and `porkbunSecretKey`
+  add registrar price and premium status to the domain checks, and `githubToken` is used by the `github` check.
+  Whenever a name is set, namecheck runs the key command (`strongbox get <name>` by default) itself, from inside
+  node. The Bash secrets hook sees only the `namecheck` command line, so it cannot block that read. Add an entry
+  only for a key Jordan has stored, and only in the main session (see Limits).
 
 An unknown setting stops the run with the field name; fix the file and rerun.
 
@@ -35,10 +40,11 @@ An unknown setting stops the run with the field name; fix the file and rerun.
 From the folder holding the config, run:
 
 ```
-namecheck gen <seed>... --config namecheck.config.json --check --out names
+namecheck gen <seed>... --config namecheck.config.json --check --out names.csv
 ```
 
-It prints the ranked Markdown table and writes `names.namecheck.md` and `names.namecheck.json`. Read the JSON for
+It writes the candidate list to `names.csv`, prints the ranked Markdown table and writes `names.namecheck.md` and
+`names.namecheck.json`. Read the JSON for
 the details; a big run is cached, so a rerun is cheap.
 
 ## 5. Present
@@ -53,8 +59,13 @@ verdict.
 ## Limits
 
 - Never buy or reserve a domain, and never sign up for anything. Buying is Jordan's call.
-- Checks that need a key (registrar price and premium status, the EU trademark search) read it through the key
-  command in the config. Run them only from the main session. A dispatched agent runs only the checks that need no
-  key: drop the keyed ones from `checks` in its config. Never run a keyed check when Jordan has not stored that key;
-  leave it out and say which column is skipped.
+- Keys are read whenever `keyNames` names them, whatever is in `checks`. Any agent this skill dispatches runs
+  namecheck with its own config whose `keyNames` is empty, for example:
+
+  ```json
+  { "keyNames": {} }
+  ```
+
+  Only the main session, with keys Jordan has stored, uses a config that sets `keyNames`. When a key is not
+  stored, leave its entry out and say which column is skipped.
 - Never print a key.
