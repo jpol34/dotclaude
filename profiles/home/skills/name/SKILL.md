@@ -5,7 +5,11 @@ description: Find a name for a product, package, repo or project by generating c
 
 # name
 
-The model supplies seeds and themes only. `namecheck` generates the candidates and checks them, and Jordan picks.
+`namecheck` generates coined candidates, the model adds its own original ones, `namecheck` checks them all, and
+Jordan picks.
+
+Every name must be original. Never propose or keep a name made by joining two words (`traceshed`, `fadetrail`,
+`woodward`) or a word plus a suffix (`wipeward`, `deletify`). Jordan rejects these on sight.
 
 ## 1. Check the tool
 
@@ -15,7 +19,18 @@ namecheck repo, and stop. Do not install it yourself or fall back to checking na
 ## 2. Seeds
 
 Ask for seed words and themes, or infer them from the work in front of you (what it does, who uses it, its tone).
-Offer 3 to 8 short seed words. Do not invent finished names and present them as checked.
+Offer 3 to 8 short seed words. Seeds steer the coined syllables; they never appear whole in a name.
+
+## 2b. Your own candidates
+
+Also write 10 to 30 original candidates of your own: invented words, roots from other languages, or references to
+myth or nature. Put a short origin note beside each one (for example `huldren: from the Norse hulder, a hidden forest
+spirit`). Never join two words or add a suffix to a word.
+
+Short real roots (Latin, Greek, Norse) mostly have the .com taken: in the last run only 4 of 164 had it free.
+Invented names of 7 to 9 letters do better, so lean on those and use a real root only as a starting sound.
+
+These names are unchecked until the run in step 4. Never present one as free or checked before then.
 
 ## 3. Project settings
 
@@ -43,13 +58,24 @@ From the folder holding the config, run:
 namecheck gen <seed>... --config namecheck.config.json --check --out names.csv
 ```
 
+Use the default kind (coined, syllable-built names). Pass `--kinds` with `affix`, `blend` or `compound` only when
+Jordan asks for those by name.
+
 It writes the candidate list to `names.csv`, prints the ranked Markdown table and writes `names.namecheck.md` and
 `names.namecheck.json`. Read the JSON for
 the details; a big run is cached, so a rerun is cheap.
 
+Then add your own candidates from step 2b to `names.csv` (one per line, the origin notes kept aside) and run:
+
+```
+namecheck check names.csv --config namecheck.config.json
+```
+
+Drop any generated or written name that still reads as two words joined or a word plus a suffix.
+
 ## 5. Present
 
-Show the ranked table. For every unknown cell, say why it is unknown (the reason from the JSON, such as a missing
+Show the ranked table, with the origin note beside each of your own names. For every unknown cell, say why it is unknown (the reason from the JSON, such as a missing
 key, a timeout or a rate limit). Unknown never counts as free. Link-only columns (some trademark offices and social
 sites) are links for Jordan to open, not results.
 
