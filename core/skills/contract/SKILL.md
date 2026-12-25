@@ -88,7 +88,8 @@ Each task states, in place of a function body:
   a plan with no checkboxes reads to that automation as empty, not as done.
   A task that calls an outside service has one criterion naming who must sign up, with what
   documents, and how long access takes. If access depends on a person's documents (an ID, proof of
-  address), the task lists a `decision:<id>` need, so it is held until that person decides.
+  address), the task lists a `decision:<id>` need, opened with
+  `--only-jordan` where a Canvas is used, so it is held until that person decides.
 
 Cap each task at roughly 5 steps (acceptance-criteria checkboxes), excluding a final commit step.
 A task needing more is a task that should split.
