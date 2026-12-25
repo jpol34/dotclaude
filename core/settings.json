@@ -56,9 +56,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/claim-check.ps1\"",
-            "shell": "bash",
-            "if": "Edit(**/plans/*.md)|Write(**/plans/*.md)|MultiEdit(**/plans/*.md)"
+            "command": "if p=$(LC_ALL=C grep -aiE '\"file_path\" *: *\"[^\"]*[\\\\/]plans[\\\\/][^\"]*\\.md\"'); then printf '%s' \"$p\" | pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/claim-check.ps1\"; fi",
+            "shell": "bash"
           }
         ]
       }
