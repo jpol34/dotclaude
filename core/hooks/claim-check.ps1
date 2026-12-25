@@ -38,7 +38,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 try {
-    $raw = [Console]::In.ReadToEnd()
+    # The payload is UTF-8, whatever the console's code page.
+    $raw = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.UTF8Encoding]::new($false)).ReadToEnd()
     if ([string]::IsNullOrWhiteSpace($raw)) { exit 0 }
     $payload = $raw | ConvertFrom-Json
     $path = $payload.tool_input.file_path

@@ -167,3 +167,79 @@ Describe 'claim-check: output' {
         [regex]::Matches($r.Text, 'absent words').Count | Should -Be 400
     }
 }
+
+Describe 'claim-check: the registered command' {
+    BeforeAll {
+        $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+        $settings = Get-Content -Raw (Join-Path $repo 'core' 'settings.json') | ConvertFrom-Json -AsHashtable
+        $script:Handler = @($settings.hooks.PostToolUse.hooks | Where-Object { $_.command -like '*claim-check.ps1*' })
+        # Git Bash by path: a bare "bash" on Windows can be the WSL launcher.
+        $script:Bash = $IsWindows ? (Join-Path (git --exec-path) '../../../bin/bash.exe') : 'bash'
+
+        # A home that holds the hook, and a pwsh on PATH that logs each start before it runs the real one.
+        $script:HookHome = Join-Path $TestDrive 'hook-home'
+        $script:StartLog = Join-Path $HookHome 'starts.txt'
+        New-Item -ItemType Directory -Force -Path (Join-Path $HookHome '.claude' 'hooks'), (Join-Path $HookHome 'bin') | Out-Null
+        Copy-Item -LiteralPath $Hook -Destination (Join-Path $HookHome '.claude' 'hooks')
+        $shim = Join-Path $HookHome 'bin' 'pwsh'
+        [IO.File]::WriteAllText($shim, "#!/usr/bin/env bash`necho start >> `"`$HOME/starts.txt`"`nexec `"`$REAL_PWSH`" `"`$@`"`n")
+        if (-not $IsWindows) { chmod +x $shim }
+
+        function Invoke-Registered([string]$FilePath, [string]$Content) {
+            Remove-Item -LiteralPath $StartLog -ErrorAction Ignore
+            $payload = [ordered]@{
+                hook_event_name = 'PostToolUse'; tool_name = 'Write'
+                tool_input = [ordered]@{ file_path = $FilePath; content = $Content }
+                tool_response = @{ filePath = $FilePath }
+            } | ConvertTo-Json -Compress
+            $psi = [Diagnostics.ProcessStartInfo]::new($Bash, [string[]]('-c', $Handler[0].command))
+            $psi.RedirectStandardInput = $psi.RedirectStandardOutput = $psi.RedirectStandardError = $true
+            $psi.StandardInputEncoding = $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+            $psi.Environment['HOME'] = $HookHome
+            $psi.Environment['REAL_PWSH'] = (Get-Process -Id $PID).Path
+            $psi.Environment['PATH'] = (Join-Path $HookHome 'bin') + [IO.Path]::PathSeparator + $env:PATH
+            $p = [Diagnostics.Process]::Start($psi)
+            $errTask = $p.StandardError.ReadToEndAsync()
+            $outTask = $p.StandardOutput.ReadToEndAsync()
+            $p.StandardInput.Write($payload); $p.StandardInput.Close()
+            $p.WaitForExit()
+            [pscustomobject]@{ Code = $p.ExitCode; Out = $outTask.Result; Err = $errTask.Result; Started = Test-Path -LiteralPath $StartLog }
+        }
+    }
+
+    It 'is one handler with no "if", which takes a single rule and anchors a bare pattern to the working folder' {
+        $Handler.Count | Should -Be 1
+        $Handler[0].ContainsKey('if') | Should -BeFalse
+    }
+
+    It 'brings the finding back for <Case>' -ForEach @(
+        @{ Case = 'a plan outside the project'; Relative = 'docs/plans/demo.md'; Slash = '/' }
+        @{ Case = 'a report deep under plans'; Relative = 'docs/plans/workshop/x/reports/DEMO-build-1.md'; Slash = '/' }
+        @{ Case = 'a path in the platform separator'; Relative = 'docs/plans/demo two.md'; Slash = [IO.Path]::DirectorySeparatorChar }
+        @{ Case = 'a path with an accented letter'; Relative = "docs/plans/caf$([char]0xE9).md"; Slash = '/' }
+    ) {
+        $file = (Join-Path $TestDrive $Relative) -replace '[\\/]', $Slash
+        New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+        $text = "A `"quoted`" line.`n[src: none.txt:1 `"gamma`"]`n"
+        [IO.File]::WriteAllText($file, $text)
+        $r = Invoke-Registered $file $text
+        $r.Code | Should -Be 0
+        $r.Err | Should -BeNullOrEmpty
+        $r.Started | Should -BeTrue
+        $o = ($r.Out | ConvertFrom-Json).hookSpecificOutput
+        $o.hookEventName | Should -Be 'PostToolUse'
+        $o.additionalContext | Should -BeLike '*file not found*'
+    }
+
+    It 'starts no pwsh for <Case>' -ForEach @(
+        @{ Case = 'a source file'; File = 'C:\work\app\src\index.ts'; Content = 'export {}' }
+        @{ Case = 'a source file whose text names a plan'; File = 'C:\work\app\index.ts'; Content = '{"file_path":"C:/docs/plans/demo.md"}' }
+        @{ Case = 'markdown outside a plans folder'; File = 'C:\work\app\README.md'; Content = 'words' }
+        @{ Case = 'a file under plans that is no markdown'; File = 'C:\docs\plans\raw\page.html'; Content = 'words' }
+    ) {
+        $r = Invoke-Registered $File $Content
+        $r.Code | Should -Be 0
+        "$($r.Out)$($r.Err)" | Should -BeNullOrEmpty
+        $r.Started | Should -BeFalse
+    }
+}
