@@ -29,7 +29,8 @@
 
   Primary-quoted grammar:  - primary-quoted, https://page.example/path: "verbatim quote"
   [primary-quoted] and [PQ] count too. The marker covers every "..." in its paragraph, list item or
-  table row, outside code. " ... " inside a quote marks a cut. Raw pages are text: HTML, markdown,
+  table row, outside code. " ... " inside a quote marks a cut. A quote may hold inner "..." or '...'
+  marks; the page may use either. Raw pages are text: HTML, markdown,
   or the output of pdftotext.
 #>
 
@@ -130,7 +131,7 @@ $tagRegex = [regex]::new('<(?:!--.*?-->|/?[a-zA-Z][^<>]*>|![^<>]*>)', 'Singlelin
 function Get-BareText([string]$s) {
     $s = [Net.WebUtility]::HtmlDecode($tagRegex.Replace($s, ''))
     # The second pass drops tags a page shows as text, which a quote carries unescaped.
-    $s = $tagRegex.Replace($s, '') -replace '\]\([^()\s]*\)', ''
+    $s = $tagRegex.Replace($s, '') -replace '\]\((?:[^()\s]|\([^()\s]*\))*(?:\s+(?:"[^"]*"|''[^'']*''))?\)', ''
     foreach ($q in 0x2018, 0x2019, 0x201C, 0x201D, 0x22) { $s = $s.Replace([char]$q, [char]"'") }
     # Split and join runs far faster than a regex on a page of 1 MB.
     return [string]::Concat($s.Split($dropped, [StringSplitOptions]::RemoveEmptyEntries))
@@ -147,6 +148,9 @@ function Test-InOrder([string]$page, [string[]]$parts) {
     return $true
 }
 
+# A quote in straight or curly marks. A straight one may hold inner "..." pairs, each opening before a word.
+$quoteRegex = '(?<![\w"])"(?=\S)((?:[^"]|(?<=[\s("])"(?=\w)[^"]*"(?!\w)){3,})"(?!\w)|\u201C([^\u201D]{3,})\u201D'
+
 # Adds what the report's primary-quoted quotes turn up to the summary and details.
 function Add-QuoteFindings {
     if ($path -notmatch '[\\/]reports[\\/][^\\/]+$' -or $doc -notmatch '^(\w[\w.-]*?)-research-') { return }
@@ -155,8 +159,9 @@ function Add-QuoteFindings {
     $quotes = [System.Collections.Generic.List[object]]::new()
     foreach ($block in ($text -split '\r?\n(?=\s*(?:[-*+]\s|\d+[.)]\s|[|#>]|\r?\n))')) {
         if ($block -notmatch '\bprimary-quoted\b|\[PQ\b[^\]]*\]') { continue }
-        $prose = $block -replace $pattern, '' -replace '`[^`"]*"[^`]*`', ''
-        foreach ($m in [regex]::Matches($prose, '(?<![\w"])"(?=\S)([^"]{3,})"(?!\w)|\u201C([^\u201D]{3,})\u201D')) {
+        # A double quote inside a code span is code, so it neither opens nor closes a quote.
+        $prose = $block -replace $pattern, '' -replace '(?s)(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)', { $_.Value -replace '["\u201C\u201D]', "'" }
+        foreach ($m in [regex]::Matches($prose, $quoteRegex)) {
             $quote = $m.Groups[1].Value + $m.Groups[2].Value
             $parts = @($quote -split '\[?(?:\.{3}|\u2026)\]?' |
                 ForEach-Object { (Get-BareText $_) -replace '[.,;:]+$', '' } | Where-Object { $_ })
