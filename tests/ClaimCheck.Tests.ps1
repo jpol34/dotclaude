@@ -59,12 +59,28 @@ Describe 'claim-check: primary-quoted quotes against saved raw pages' {
         @{ What = 'HTML entities'; Quote = "R&D isn't capped"; Page = 'R&amp;D&nbsp;isn&rsquo;t capped' }
         @{ What = 'inner quote style'; Quote = "the 'cap' value"; Page = 'the &quot;cap&quot; value' }
         @{ What = 'markdown marks and links'; Quote = 'How many subagents can run'; Page = 'How **many** [subagents](https://a.example/s) can `run`' }
+        @{ What = 'a markdown link with a title'; Quote = 'Use the cap value now'; Page = 'Use the [cap](https://a.example/x "Title here") value now' }
+        @{ What = 'a markdown link with parentheses'; Quote = 'Use the cap value now'; Page = 'Use the [cap](https://a.example/cap_(limit)) value now' }
+        @{ What = 'code that holds double quotes'; Quote = 'Set `"cap": 3` in the file'; Page = 'Set <code>"cap": 3</code> in the file' }
         @{ What = 'a marked cut'; Quote = 'The first part ... the last part'; Page = 'The first part, a middle, the last part' }
         @{ What = 'a closing full stop'; Quote = 'the cap applies.'; Page = 'the cap applies, except on Sunday' }
     ) {
         $r = Invoke-ClaimCheck "- primary-quoted, https://a.example: `"$Quote`"`n- primary-quoted, https://a.example: `"absent words`"`n" @{ 'a.html' = $Page }
         $r.Code | Should -Be 0
         $r.Text | Should -BeLike '*1 of 2 primary-quoted*absent words*'
+    }
+
+    It 'checks <Case>' -ForEach @(
+        @{ Case = 'a quote between two code spans'; Line = 'The `cap` page says "wholly invented" about `limit`.'; Found = @('wholly invented') }
+        @{ Case = 'two quotes that each hold a code span'; Line = '"The `snake_case` words" and "bad `code` here"'; Found = @('The `snake_case` words', 'bad `code` here') }
+        @{ Case = 'a quote after a double-backtick span'; Line = 'Type ``a ` b`` for "wholly invented" and `c`'; Found = @('wholly invented') }
+        @{ Case = 'the whole of a quote with double quotes inside'; Line = '"Then he never said "stop here" loudly"'; Found = @('Then he never said "stop here" loudly') }
+        @{ Case = 'a quote that ends in an inner quote'; Line = '"Then he never said "stop here"" and "bad words"'; Found = @('Then he never said "stop here"', 'bad words') }
+        @{ Case = 'a quote after an unclosed one'; Line = '"never closed, then "bad words" follow'; Found = @('bad words') }
+    ) {
+        $r = Invoke-ClaimCheck "- [PQ] $Line" @{ 'a.txt' = 'Then he said "stop here" loudly' }
+        $r.Text | Should -BeLike "*$($Found.Count) of $($Found.Count) primary-quoted*"
+        foreach ($f in $Found) { $r.Text.Contains("  `"$f`"") | Should -BeTrue }
     }
 
     It 'does not match the parts of a cut quote out of order' {
@@ -86,6 +102,8 @@ Describe 'claim-check: primary-quoted quotes against saved raw pages' {
     It 'leaves alone <Case>' -ForEach @(
         @{ Case = 'a quote with no marker'; Text = '- secondary: "not in any page"'; Name = 'DEMO-research-1.md' }
         @{ Case = 'quotes inside code'; Text = '- **[PQ]** the profile has `"cap": 3`'; Name = 'DEMO-research-1.md' }
+        @{ Case = 'curly quotes inside code'; Text = "- **[PQ]** run ``say $([char]0x201C)not in any page$([char]0x201D)``"; Name = 'DEMO-research-1.md' }
+        @{ Case = 'quotes in a double-backtick span'; Text = '- **[PQ]** run ``say ` "not in any page"``'; Name = 'DEMO-research-1.md' }
         @{ Case = 'a plan that is no research report'; Text = '- primary-quoted, u: "not in any page"'; Name = 'DEMO-build-1.md' }
         @{ Case = 'a task name that leaves the raw folder'; Text = '- primary-quoted, u: "not in any page"'; Name = '..-research-1.md' }
     ) {
