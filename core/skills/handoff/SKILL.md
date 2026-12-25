@@ -36,7 +36,7 @@ so prefer waiting for agents to land before writing the note.
 - **Last completed:** specific. Task, file, commit, check that passed.
 - **In flight:** anything started and not landed, with how to check on it.
 - **Exact next step:** specific enough that no docs need reading to start (e.g. "dispatch a builder
-  for M1 per the contract; gate with `fp-gate.sh <branch>`").
+  for M1 per the contract; gate with `kowl-gate.sh <branch>`").
 - **Decisions made this session:** non-obvious choices with a one-line reason. Point to the
   register row if one exists instead of restating it.
 - **Set aside:** anything explicitly deferred, why, and until when. Use the words "set aside" so
@@ -79,6 +79,6 @@ End with:
 
 1. A condensed version of the note so Jordan can confirm it before closing.
 2. A one-line resume prompt Jordan can paste into the new session, naming the handoff's absolute
-   path, e.g. `Read C:\...\handoff-footprint-2026-12-12.md and continue from its next step.`
+   path, e.g. `Read C:\...\handoff-kowl-2026-12-12.md and continue from its next step.`
 3. If the session was long or hit repeated friction, a one-line suggestion to run `/retro` before
    closing it, while the transcript is still the current session.
