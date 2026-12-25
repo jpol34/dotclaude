@@ -18,8 +18,9 @@
   It does not judge whether a claim is true, whether a marker is missing, or whether the right
   thing was cited. Those need a reader who opens the file.
 
-  Advisory. Exit 0 always, findings to stderr. Blocking a write would teach authors to drop the
-  markers instead of fixing the claims.
+  Advisory. Exit 0 always. Findings go to stdout as one JSON object whose additionalContext Claude
+  reads after the write; the first line gives their total. No findings, no output. Blocking a write
+  would teach authors to drop the markers instead of fixing the claims.
 
 .NOTES
   Marker grammar:  [src: relative/or/abs/path.ext:LINE "verbatim quote"]
@@ -89,7 +90,7 @@ foreach ($m in $markers) {
         continue
     }
 
-    try { $lines = Get-Content -LiteralPath $resolved -ErrorAction Stop } catch {
+    try { $lines = @(Get-Content -LiteralPath $resolved -ErrorAction Stop) } catch {
         $problems.Add("  [src: ${cited}:${line}] - unreadable")
         continue
     }
@@ -111,11 +112,14 @@ foreach ($m in $markers) {
     }
 }
 
+$doc = Split-Path -Leaf $path
+$total = $problems.Count
+$summary = [System.Collections.Generic.List[string]]::new()
+$details = [System.Collections.Generic.List[string]]::new()
 if ($problems.Count -gt 0) {
-    $doc = Split-Path -Leaf $path
-    [Console]::Error.WriteLine("claim-check: $($problems.Count) of $checked [src:] marker(s) in $doc did not verify.")
-    foreach ($p in $problems) { [Console]::Error.WriteLine($p) }
-    [Console]::Error.WriteLine("Re-read the cited file. If the claim no longer holds, fix the claim rather than the marker.")
+    $summary.Add("$($problems.Count) of $checked [src:] marker(s) did not verify")
+    $details.AddRange($problems)
+    $details.Add('Re-read the cited file. If the claim no longer holds, fix the claim rather than the marker.')
 }
 
 $tagRegex = [regex]::new('<(?:!--.*?-->|/?[a-zA-Z][^<>]*>|![^<>]*>)', 'Singleline, Compiled')
@@ -143,9 +147,9 @@ function Test-InOrder([string]$page, [string[]]$parts) {
     return $true
 }
 
-try {
-    $doc = Split-Path -Leaf $path
-    if ($path -notmatch '[\\/]reports[\\/][^\\/]+$' -or $doc -notmatch '^(\w[\w.-]*?)-research-') { exit 0 }
+# Adds what the report's primary-quoted quotes turn up to the summary and details.
+function Add-QuoteFindings {
+    if ($path -notmatch '[\\/]reports[\\/][^\\/]+$' -or $doc -notmatch '^(\w[\w.-]*?)-research-') { return }
     $task = $Matches[1]
 
     $quotes = [System.Collections.Generic.List[object]]::new()
@@ -159,13 +163,14 @@ try {
             if ($parts.Count) { $quotes.Add([pscustomobject]@{ Text = ($quote -replace '\s+', ' ').Trim(); Parts = $parts }) }
         }
     }
-    if ($quotes.Count -eq 0) { exit 0 }
+    if ($quotes.Count -eq 0) { return }
 
     $rawDir = Join-Path $docDir 'raw' $task
     $pages = @(if (Test-Path -LiteralPath $rawDir -PathType Container) { Get-ChildItem -LiteralPath $rawDir -File -Recurse })
     if ($pages.Count -eq 0) {
-        [Console]::Error.WriteLine("claim-check: $($quotes.Count) primary-quoted quote(s) in $doc have no saved pages in raw/$task/, so they were not checked.")
-        exit 0
+        $script:total++
+        $summary.Add("$($quotes.Count) primary-quoted quote(s) have no saved pages in raw/$task/, so they were not checked")
+        return
     }
 
     $missing = @($quotes)
@@ -176,10 +181,20 @@ try {
     }
 
     if ($missing.Count -gt 0) {
-        [Console]::Error.WriteLine("claim-check: $($missing.Count) of $($quotes.Count) primary-quoted quote(s) in $doc are in no page saved in raw/$task/.")
-        foreach ($q in $missing) { [Console]::Error.WriteLine("  `"$($q.Text)`"") }
-        [Console]::Error.WriteLine("Copy the page's own words from the saved file, or drop the primary-quoted marker.")
+        $script:total += $missing.Count
+        $summary.Add("$($missing.Count) of $($quotes.Count) primary-quoted quote(s) are in no page saved in raw/$task/")
+        foreach ($q in $missing) { $details.Add("  `"$($q.Text)`"") }
+        $details.Add("Copy the page's own words from the saved file, or drop the primary-quoted marker.")
     }
-} catch { }   # Advisory: a failure here never breaks the user's edit.
+}
+
+try { Add-QuoteFindings } catch { }   # Advisory: a failure here never breaks the user's edit.
+
+if ($summary.Count -gt 0) {
+    $context = @("claim-check: $total finding(s) in ${doc}: $($summary -join '; ').") + $details
+    $output = @{ hookSpecificOutput = [ordered]@{ hookEventName = 'PostToolUse'; additionalContext = $context -join "`n" } }
+    # Escaped to ASCII, so the console's code page can't garble a quote.
+    [Console]::Out.WriteLine(($output | ConvertTo-Json -Compress -EscapeHandling EscapeNonAscii))
+}
 
 exit 0
