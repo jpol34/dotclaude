@@ -21,6 +21,8 @@ Carry the numbered, grouped question list into the final report as its table of 
 3. Dispatch
 Cluster related questions into research agents, aiming for roughly 3-8 clusters scaled to topic breadth — fine enough that each agent has a specific target, coarse enough to parallelize.
 
+Run `canvas status` first. It decides where the clusters live and what caps them, so it comes before any dispatch rather than after the clusters are drawn up.
+
 How many run at once comes from the slots, not from the cluster count:
 - In a Workshop project (`canvas status` succeeds), each cluster is a task, added with `canvas add <id> --kind research --title "<cluster>"`. Dispatch the clusters the frontier offers, each with the fields `canvas brief <id> --role research` prints, so the clusters running at once are the free slots and the rest wait in the frontier until a slot frees. When a cluster's report is in, `canvas done <id> --output <report path>` closes its task.
 - Outside a Workshop project, the cap is the orchestration policy's light-worker cap in `~/.claude/CLAUDE.md` "Multi-agent orchestration policy" (`floor((RAM_GB - 4) / 2)`), since researchers are read-only. Launch up to the cap at once and start each waiting cluster as a running one reports.
@@ -33,6 +35,8 @@ Each agent's prompt should:
 - State the output format: a brief per sub-question, each claim tagged with its evidence class (see Synthesize) and its source.
 - Be told to use web search/fetch tools (and any other relevant tools), prefer primary sources over secondhand summaries, and cite what it used (URLs, doc titles). Discount content-farm/SEO-aggregator pages that reword a primary source without adding information, and discount hedged future-tense claims ("could", "may", "is expected to") as speculation, not as fact to report plainly.
 - Require a re-fetch and a verbatim supporting quote for every URL before it is cited — a URL recalled from memory without a confirmed quote does not go in the report.
+- Say what the fetch tool actually returns: a small model's summary of the page, with quotes capped near 125 characters. A quote it hands back may be a paraphrase, so it is marked "as returned" unless confirmed another way. For real page text, fetch with `curl`; for a PDF, run `pdftotext`. The tool also cannot read a PDF.
+- Require the report file to exist early and grow as the agent works: create it with the question list before the first search, and append each finding as it lands. A stopped or stalled agent then leaves its work behind instead of losing it, and its progress is visible in the file. Agent transcripts on disk are empty, so the report file is the only window into a running agent.
 - Be told to flag disagreement between sources and areas where it couldn't find a confident answer, rather than smoothing over gaps.
 - Stop a cluster when two consecutive searches surface only sources already found, not at a fixed call count.
 
