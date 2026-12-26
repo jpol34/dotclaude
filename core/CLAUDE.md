@@ -195,6 +195,15 @@ not just a single ad hoc subagent call.
   use native Agent View (`/bg`) rather than asking Claude for a status update or building a
   bespoke dashboard.
 
+## Kurrent's review page
+
+The page on port 8750, and at a `.ts.net` address on the phone, is Jordan's. No session or subagent opens it or runs
+`kurrent review settle`, `proof approve`, `proof withdraw`, `desk open` or `kurrent-desk`, on any store. Claude may run
+`kurrent proof audit` and `kurrent desk start`, `stop`, `status`, `install` and `notice`. A test server uses another port.
+
+`review-desk-guard.cjs` refuses these before the shells, WebFetch and the browser and desktop tools. It is no guarantee:
+the top of the file names what it does not see. Never do a refused call another way; tell Jordan what waits for them.
+
 ## Secrets
 
 Strongbox (`github.com/jpol34/strongbox`) is a local PowerShell

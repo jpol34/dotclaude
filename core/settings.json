@@ -48,6 +48,16 @@
             "shell": "bash"
           }
         ]
+      },
+      {
+        "matcher": "^(Bash|PowerShell|WebFetch|mcp__(claude-in-chrome|playwright|computer-use|windows-mcp|Claude_Browser|remote-devices)__.*)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/review-desk-guard.cjs\"",
+            "shell": "bash"
+          }
+        ]
       }
     ],
     "PostToolUse": [

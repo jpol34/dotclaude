@@ -402,3 +402,280 @@ It 'stops only by id, never by image name' {
         $entry[0].hooks[0].timeout | Should -BeGreaterThan 0
     }
 }
+
+Describe 'review-desk-guard hook' {
+    BeforeDiscovery {
+        # Each way to start kurrent that a shell has. {0} stands for its arguments.
+        $script:DeskWays = @(
+            @{ Tool = 'Bash'; Form = 'kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'uv run kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'uv run --project C:/x/kurrent -- kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'uv run python -m kurrent.cli {0}' }
+            @{ Tool = 'Bash'; Form = 'python -m kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'uvx --from . kurrent {0}' }
+            @{ Tool = 'Bash'; Form = '.venv/Scripts/kurrent.exe {0}' }
+            @{ Tool = 'Bash'; Form = '.venv\Scripts\kurrent.exe {0}' }
+            @{ Tool = 'Bash'; Form = '"C:\x y\.venv\Scripts\kurrent.exe" {0}' }
+            @{ Tool = 'Bash'; Form = 'cd C:/x && KURRENT_HOME=/tmp/a kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'echo yes | timeout 30 kurrent {0} 2>&1 | tail -5' }
+            @{ Tool = 'Bash'; Form = 'bash C:/x/testslot.sh uv run kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'strongbox run -- kurrent {0}' }
+            @{ Tool = 'Bash'; Form = 'bash -c "cd /x; uv run kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = "pwsh -NoProfile -Command 'uv run kurrent {0}'" }
+            @{ Tool = 'Bash'; Form = 'cmd //c "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'echo "done: $(kurrent {0})"' }
+            @{ Tool = 'Bash'; Form = 'echo `kurrent {0}`' }
+            @{ Tool = 'Bash'; Form = "bash <<'EOF'`nkurrent {0}`nEOF" }
+            @{ Tool = 'Bash'; Form = 'echo "kurrent {0}" | bash' }
+            @{ Tool = 'Bash'; Form = 'if true; then kurrent {0}; fi' }
+            @{ Tool = 'Bash'; Form = "kurrent \`n  {0}" }
+            @{ Tool = 'Bash'; Form = '$K {0}' }
+            @{ Tool = 'PowerShell'; Form = 'kurrent {0}' }
+            @{ Tool = 'PowerShell'; Form = 'uv run kurrent {0}' }
+            @{ Tool = 'PowerShell'; Form = 'py -3.13 -m kurrent.cli {0}' }
+            @{ Tool = 'PowerShell'; Form = '.venv\Scripts\kurrent.exe {0}' }
+            @{ Tool = 'PowerShell'; Form = '& "C:\x y\.venv\Scripts\kurrent.exe" {0}' }
+            @{ Tool = 'PowerShell'; Form = '& (Join-Path $x "kurrent.exe") {0}' }
+            @{ Tool = 'PowerShell'; Form = 'Start-Process kurrent -ArgumentList "{0}" -Wait' }
+            @{ Tool = 'PowerShell'; Form = 'Start-Process -ArgumentList "run kurrent {0}" -FilePath uv' }
+            @{ Tool = 'PowerShell'; Form = '$r = kurrent {0}' }
+            @{ Tool = 'PowerShell'; Form = 'if ($x) { kurrent {0} }' }
+            @{ Tool = 'PowerShell'; Form = "iex 'kurrent {0}'" }
+            @{ Tool = 'PowerShell'; Form = "@'`nkurrent {0}`n'@ | iex" }
+            @{ Tool = 'PowerShell'; Form = 'cmd /c "kurrent {0}"' }
+            @{ Tool = 'mcp__windows-mcp__PowerShell'; Form = 'uv run kurrent {0}' }
+        )
+    }
+
+    BeforeAll {
+        $script:DeskGuard = Join-Path $RepoRoot 'core' 'hooks' 'review-desk-guard.cjs'
+        $script:DeskNode = (Get-Command node -CommandType Application | Select-Object -First 1).Source
+
+        function New-DeskPayload($ToolInput, [string]$Tool) {
+            [ordered]@{ hook_event_name = 'PreToolUse'; tool_name = $Tool; tool_input = $ToolInput } | ConvertTo-Json -Compress -Depth 9
+        }
+        function Invoke-DeskGuard([string]$Payload, [string[]]$Script = $script:DeskGuard) {
+            $start = [Diagnostics.ProcessStartInfo]::new($script:DeskNode)
+            foreach ($argument in $Script) { $start.ArgumentList.Add($argument) }
+            $start.WorkingDirectory = $TestDrive
+            $start.RedirectStandardInput = $start.RedirectStandardError = $start.RedirectStandardOutput = $true
+            $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $process = [Diagnostics.Process]::Start($start)
+            $out = $process.StandardOutput.ReadToEndAsync()
+            $err = $process.StandardError.ReadToEndAsync()
+            $process.StandardInput.Write($Payload)
+            $process.StandardInput.Close()
+            $process.WaitForExit()
+            [pscustomobject]@{ Code = $process.ExitCode; Out = $out.Result; Err = $err.Result; Time = $clock.ElapsedMilliseconds }
+        }
+        function Assert-DeskRefused($ToolInput, [string]$Tool, [string]$Reason) {
+            $result = Invoke-DeskGuard (New-DeskPayload $ToolInput $Tool)
+            $result.Code | Should -Be 2 -Because "$Tool must be refused: $($ToolInput | ConvertTo-Json -Compress -Depth 9)"
+            $result.Err | Should -BeLike "BLOCKED by review-desk-guard: $Reason"
+            @($result.Err.Trim() -split "`n").Count | Should -Be 1
+        }
+        function Assert-DeskAllowed($ToolInput, [string]$Tool) {
+            $result = Invoke-DeskGuard (New-DeskPayload $ToolInput $Tool)
+            $result.Err | Should -BeNullOrEmpty -Because "$Tool must be allowed: $($ToolInput | ConvertTo-Json -Compress -Depth 9)"
+            $result.Out | Should -BeNullOrEmpty
+            $result.Code | Should -Be 0
+        }
+    }
+
+    It 'refuses each decision and allows the other commands through <Tool>: <Form>' -ForEach $script:DeskWays {
+        # Every argument through the plain way of each tool, and a few through the others: each call starts node.
+        $refused = @('--agent a.json proof approve 3', 'desk open')
+        $allowed = @('proof audit')
+        if ($Form -eq 'uv run kurrent {0}') {
+            $refused += 'review settle 12', 'proof approve 3', 'proof withdraw 3', 'proof --agent=a.json approve 3'
+            $allowed += 'review show 3', '--agent a.json proof audit', 'desk status', 'desk start', 'desk stop', 'desk install', 'desk notice'
+        }
+        foreach ($arguments in $refused) {
+            Assert-DeskRefused @{ command = $Form.Replace('{0}', $arguments) } $Tool '*are for Jordan alone*'
+        }
+        foreach ($arguments in $allowed) {
+            Assert-DeskAllowed @{ command = $Form.Replace('{0}', $arguments) } $Tool
+        }
+    }
+
+    It 'refuses the desk program and the shortcut through <Tool>: <Command>' -ForEach @(
+        @{ Tool = 'Bash'; Command = 'kurrent-desk' }
+        @{ Tool = 'Bash'; Command = 'uv run kurrent-desk' }
+        @{ Tool = 'Bash'; Command = '.venv/Scripts/kurrent-desk.exe &' }
+        @{ Tool = 'Bash'; Command = '.venv\Scripts\kurrent-desk.exe' }
+        @{ Tool = 'Bash'; Command = 'cmd //c start "" "C:/Users/made-up/Desktop/Review desk.lnk"' }
+        @{ Tool = 'Bash'; Command = 'explorer.exe "C:\Users\made-up\Desktop\Review desk.lnk"' }
+        @{ Tool = 'PowerShell'; Command = 'Start-Process .venv\Scripts\kurrent-desk.exe' }
+        @{ Tool = 'PowerShell'; Command = '$p = Start-Process -FilePath kurrent-desk -PassThru' }
+        @{ Tool = 'PowerShell'; Command = '& "$HOME\Desktop\Review desk.lnk"' }
+        @{ Tool = 'PowerShell'; Command = 'Invoke-Item (Join-Path $HOME "Desktop\Review desk.lnk")' }
+        @{ Tool = 'mcp__windows-mcp__PowerShell'; Command = 'ii "$HOME\Desktop\Review desk.lnk"' }
+    ) {
+        Assert-DeskRefused @{ command = $Command } $Tool '*opens Kurrent''s review page*'
+    }
+
+    It 'refuses a command that reaches the page through <Tool>: <Command>' -ForEach @(
+        @{ Tool = 'Bash'; Command = 'curl -s http://localhost:8750/health' }
+        @{ Tool = 'Bash'; Command = 'curl 127.0.0.1:8750' }
+        @{ Tool = 'Bash'; Command = 'curl -g "http://[::1]:8750/"' }
+        @{ Tool = 'Bash'; Command = 'curl --url=http://0x7f.1:8750/x' }
+        @{ Tool = 'Bash'; Command = 'curl https://desk.made-up.ts.net/' }
+        @{ Tool = 'Bash'; Command = 'URL=http://localhost:8750; curl $URL' }
+        @{ Tool = 'Bash'; Command = 'start http://localhost:8750' }
+        @{ Tool = 'Bash'; Command = 'nc localhost 8750' }
+        @{ Tool = 'Bash'; Command = 'ssh -L 9000:localhost:8750 made-up' }
+        @{ Tool = 'Bash'; Command = 'exec 3<>/dev/tcp/127.0.0.1/8750' }
+        @{ Tool = 'Bash'; Command = "python -c `"import urllib.request as u; u.urlopen('http://localhost:8750/')`"" }
+        @{ Tool = 'Bash'; Command = "python - <<'EOF'`nimport socket`nsocket.create_connection(('127.0.0.1', 8750))`nEOF" }
+        @{ Tool = 'Bash'; Command = "node -e `"fetch('http://127.0.0.1:8750/')`"" }
+        @{ Tool = 'PowerShell'; Command = 'Invoke-WebRequest -Uri http://localhost:8750/' }
+        @{ Tool = 'PowerShell'; Command = 'Start-Process msedge "--new-window http://localhost:8750"' }
+        @{ Tool = 'PowerShell'; Command = 'Test-NetConnection -ComputerName localhost -Port 8750' }
+        @{ Tool = 'PowerShell'; Command = "[Net.Sockets.TcpClient]::new('localhost', 8750)" }
+        @{ Tool = 'PowerShell'; Command = "(New-Object Net.WebClient).DownloadString('http://localhost:8750/')" }
+        @{ Tool = 'mcp__windows-mcp__PowerShell'; Command = 'chrome.exe localhost:8750' }
+    ) {
+        Assert-DeskRefused @{ command = $Command } $Tool '*reaches Kurrent''s review page*'
+    }
+
+    It 'refuses a program started from inline code: <_>' -ForEach @(
+        "python -c `"import subprocess; subprocess.run(['kurrent', 'proof', 'approve', '3'])`""
+        "python -c `"from kurrent.cli import main; main(['proof', 'approve', '3'])`""
+        "node -e `"require('child_process').execSync('uv run kurrent review settle 4')`""
+    ) {
+        Assert-DeskRefused @{ command = $_ } 'Bash' '*are for Jordan alone*'
+    }
+
+    It 'allows a command that only holds the words, through <Tool>: <Command>' -ForEach @(
+        @{ Tool = 'Bash'; Command = 'grep -rn "proof approve" src' }
+        @{ Tool = 'Bash'; Command = 'rg "kurrent proof approve|kurrent-desk" docs && git status' }
+        @{ Tool = 'Bash'; Command = 'grep -rn kurrent proof approve' }
+        @{ Tool = 'Bash'; Command = 'rg -n "http://localhost:8750" docs' }
+        @{ Tool = 'Bash'; Command = 'git commit -m "Refuse kurrent proof approve, kurrent-desk and http://localhost:8750"' }
+        @{ Tool = 'Bash'; Command = "git commit -F - <<'EOF'`nIt doesn't run ```kurrent proof approve 3```; http://localhost:8750`nEOF" }
+        @{ Tool = 'Bash'; Command = "git commit -m `"`$(cat <<'EOF'`nIt doesn't (yet) run`nkurrent review settle 3`nEOF`n)`"" }
+        @{ Tool = 'Bash'; Command = "cat > docs/a.md <<'EOF'`nkurrent desk open`nhttps://desk.made-up.ts.net/`nEOF" }
+        @{ Tool = 'Bash'; Command = 'cat "docs/kurrent proof approve.md" # kurrent proof approve' }
+        @{ Tool = 'Bash'; Command = 'uv run --directory C:/x/kurrent pytest -k "review settle or proof approve"' }
+        @{ Tool = 'Bash'; Command = 'uv run pytest tests/test_review_settle.py tests/test_desk_serve.py' }
+        @{ Tool = 'Bash'; Command = 'canvas log --text "kurrent proof approve waits at http://localhost:8750"' }
+        @{ Tool = 'Bash'; Command = "python -c `"print(open('a.md').read().count('kurrent proof approve'))`"" }
+        @{ Tool = 'Bash'; Command = 'ls -l .venv/Scripts/kurrent-desk.exe; which kurrent-desk' }
+        @{ Tool = 'Bash'; Command = 'curl http://localhost:8751/ && curl http://127.0.0.1:18750/ && curl https://example.com/8750' }
+        @{ Tool = 'Bash'; Command = 'python -m http.server 8751 --bind 127.0.0.1' }
+        @{ Tool = 'Bash'; Command = 'tailscale serve --bg 8750' }
+        @{ Tool = 'Bash'; Command = 'tailscale serve status && tailscale status' }
+        @{ Tool = 'Bash'; Command = 'netstat -ano | findstr 8750' }
+        @{ Tool = 'PowerShell'; Command = '& "C:\Program Files\Tailscale\tailscale.exe" serve --bg 8750' }
+        @{ Tool = 'PowerShell'; Command = 'Get-NetTCPConnection -LocalPort 8750 | Select-Object OwningProcess' }
+        @{ Tool = 'PowerShell'; Command = 'Select-String -Path src\*.py -Pattern "proof approve"' }
+        @{ Tool = 'PowerShell'; Command = "git commit -m @'`nIt doesn't run`nkurrent proof approve 3`n'@" }
+        @{ Tool = 'PowerShell'; Command = 'Get-Process kurrent-desk; Test-Path "$HOME\Desktop\Review desk.lnk"' }
+        @{ Tool = 'mcp__windows-mcp__PowerShell'; Command = 'Select-String -Path a.md -Pattern "http://localhost:8750"' }
+    ) {
+        $toolInput = @{ command = $Command }
+        if ($Tool -notlike 'mcp__*') { $toolInput.description = 'Look for kurrent proof approve and http://localhost:8750' }
+        Assert-DeskAllowed $toolInput $Tool
+    }
+
+    It 'refuses the page in <Tool> and allows other ports' -ForEach @(
+        @{ Tool = 'WebFetch'; Field = 'url' }
+        @{ Tool = 'mcp__claude-in-chrome__navigate'; Field = 'url' }
+        @{ Tool = 'mcp__playwright__browser_navigate'; Field = 'url' }
+        @{ Tool = 'mcp__computer-use__type'; Field = 'text' }
+        @{ Tool = 'mcp__windows-mcp__Type'; Field = 'text' }
+        @{ Tool = 'mcp__Claude_Browser__navigate'; Field = 'url' }
+        @{ Tool = 'mcp__remote-devices__open'; Field = 'target' }
+    ) {
+        foreach ($address in 'http://localhost:8750', 'HTTP://LOCALHOST:8750/x?y', 'http://127.0.0.1:8750/', 'http://[::1]:8750/', 'localhost:8750', 'https://desk.made-up.ts.net/', 'desk.made-up.ts.net', 'https://desk.made-up.ts.net.:8443/') {
+            Assert-DeskRefused @{ $Field = $address } $Tool '*reaches Kurrent''s review page*'
+        }
+        foreach ($address in 'http://localhost:8751', 'http://localhost', 'localhost:3000', 'https://example.com:8750/', 'https://ts.net.example.com/', 'https://tailscale.com/kb', 'https://notts.net/') {
+            Assert-DeskAllowed @{ $Field = $address } $Tool
+        }
+    }
+
+    It 'refuses the address written as <_>' -ForEach @(
+        'http://127.1:8750/', 'http://0x7f.0.0.1:8750', 'http://2130706433:8750/', 'http://[::ffff:127.0.0.1]:8750/', 'http://localhost.:8750/', 'http://app.localhost:8750/',
+        'http:\\localhost:8750\', 'http:/localhost:8750', '//localhost:8750/', ('http://me:pw' + '@localhost:8750/'), "http://local`nhost:8750/", 'http://localhost%3A8750/', 'view-source:http://localhost:8750',
+        'https://example.com/?next=http%3A%2F%2Flocalhost%3A8750%2F'
+    ) {
+        Assert-DeskRefused @{ url = $_ } 'mcp__playwright__browser_navigate' '*reaches Kurrent''s review page*'
+    }
+
+    It 'refuses <Case>' -ForEach @(
+        @{ Case = 'a step in a batch'; Tool = 'claude-in-chrome__browser_batch'; ToolInput = @{ actions = @(@{ name = 'navigate'; input = @{ url = 'localhost:8750' } }) } }
+        @{ Case = 'keys in a batch of JSON text'; Tool = 'claude-in-chrome__browser_batch'; ToolInput = @{ actions = '[{"name":"computer","input":{"action":"type","text":"localhost:8750"}}]' } }
+        @{ Case = 'script text'; Tool = 'playwright__browser_run_code'; ToolInput = @{ code = "async (page) => {`n  await page.goto('http://localhost:8750');`n}" } }
+        @{ Case = 'a command typed by keys'; Tool = 'windows-mcp__Type'; ToolInput = @{ text = "uv run kurrent proof approve 3`n" } }
+        @{ Case = 'the shortcut opened by name'; Tool = 'computer-use__open_application'; ToolInput = @{ app = 'Review desk' } }
+        @{ Case = 'the program started by name'; Tool = 'windows-mcp__App'; ToolInput = @{ mode = 'launch'; name = 'kurrent-desk' } }
+    ) {
+        Assert-DeskRefused $ToolInput "mcp__$Tool" '*'
+    }
+
+    It 'allows <Case>, which opens nothing' -ForEach @(
+        @{ Case = 'a form value'; Tool = 'playwright__browser_fill_form'; ToolInput = @{ fields = @(@{ name = 'Host'; value = 'localhost:8750' }) } }
+        @{ Case = 'a search'; Tool = 'claude-in-chrome__find'; ToolInput = @{ query = 'desk.made-up.ts.net' } }
+        @{ Case = 'the word localhost'; Tool = 'windows-mcp__Type'; ToolInput = @{ text = 'localhost' } }
+        @{ Case = 'the words in a form'; Tool = 'playwright__browser_type'; ToolInput = @{ text = 'kurrent proof approve 3' } }
+        @{ Case = 'a sentence typed by keys'; Tool = 'windows-mcp__Type'; ToolInput = @{ text = "Jordan doesn't run kurrent proof approve yet" } }
+        @{ Case = 'a screenshot'; Tool = 'claude-in-chrome__computer'; ToolInput = @{ action = 'screenshot'; coordinate = @(80, 8750); ref = $null } }
+        @{ Case = 'a call without fields'; Tool = 'playwright__browser_snapshot'; ToolInput = @{} }
+    ) {
+        Assert-DeskAllowed $ToolInput "mcp__$Tool"
+    }
+
+    It 'judges WebFetch by its address, not by its question' {
+        Assert-DeskAllowed @{ url = 'https://example.com/'; prompt = 'Does it name http://localhost:8750?' } 'WebFetch'
+    }
+
+    It 'refuses input that is <Case>' -ForEach @(
+        @{ Case = 'not JSON'; Payload = '{"tool_input":' }, @{ Case = 'empty'; Payload = '' }, @{ Case = 'null'; Payload = 'null' }
+        @{ Case = 'without tool_input'; Payload = '{"tool_name":"Bash"}' }
+        @{ Case = 'without tool_name'; Payload = '{"tool_input":{"command":"ls"}}' }
+        @{ Case = 'a shell call without a command'; Payload = '{"tool_name":"Bash","tool_input":{"command":["ls"]}}' }
+        @{ Case = 'a WebFetch without an address'; Payload = '{"tool_name":"WebFetch","tool_input":{}}' }
+        @{ Case = 'nested too deep to check'; Payload = '{"tool_name":"x","tool_input":' + ('[' * 200000) + (']' * 200000) + '}' }
+        @{ Case = 'a command nested too deep to check'; Payload = '{"tool_name":"Bash","tool_input":{"command":"' + ('$(' * 200000) + '"}}' }
+    ) {
+        $result = Invoke-DeskGuard $Payload
+        $result.Code | Should -Be 2
+        $result.Err | Should -BeLike 'BLOCKED by review-desk-guard: *could not be*'
+    }
+
+    It 'adds little to the start of node, also for a long command' {
+        $payload = New-DeskPayload @{ command = "cat > a.txt <<'EOF'`n" + ("it doesn't matter: `"http://localhost:3000`" (x)`n" * 4000) + "EOF`n" + ("echo `"a `$(date) b`" | sort`n" * 1000) } 'Bash'
+        # Node alone is measured in the same rounds, because other work on the PC stretches both.
+        $best = [double]::MaxValue
+        $node = [double]::MaxValue
+        foreach ($round in 1..10) {
+            $result = Invoke-DeskGuard $payload
+            $result.Code | Should -Be 0
+            $best = [Math]::Min($best, $result.Time)
+            $node = [Math]::Min($node, (Invoke-DeskGuard $payload -Script '-e', 'fs.readFileSync(0)').Time)
+        }
+        Write-Host "      a long command: $best ms on the clock; node alone: $node ms"
+        $best | Should -BeLessThan ($node + [Math]::Max(150, 2 * $node))
+    }
+
+    It 'is registered once, on PreToolUse, for the shells, WebFetch and the browser and desktop tools' {
+        $hooks = (Get-Content -Raw (Join-Path $RepoRoot 'core' 'settings.json') | ConvertFrom-Json).hooks
+        $places = @(foreach ($hookEvent in $hooks.PSObject.Properties) {
+            foreach ($entry in $hookEvent.Value) { foreach ($hook in $entry.hooks) { if ($hook.command -like '*review-desk-guard*') { "$($hookEvent.Name) $($entry.matcher) $($hook.command) $($hook.shell)" } } }
+        })
+        $matcher = '^(Bash|PowerShell|WebFetch|mcp__(claude-in-chrome|playwright|computer-use|windows-mcp|Claude_Browser|remote-devices)__.*)$'
+        $places | Should -BeExactly "PreToolUse $matcher node `"`$HOME/.claude/hooks/review-desk-guard.cjs`" bash"
+        foreach ($tool in 'Bash', 'PowerShell', 'WebFetch', 'mcp__claude-in-chrome__computer', 'mcp__playwright__browser_click', 'mcp__computer-use__screenshot', 'mcp__windows-mcp__Snapshot', 'mcp__Claude_Browser__navigate', 'mcp__remote-devices__screen') { $tool | Should -MatchExactly $matcher }
+        foreach ($tool in 'BashOutput', 'WebSearch', 'Read', 'Grep', 'mcp__github__list_issues') { $tool | Should -Not -MatchExactly $matcher }
+    }
+
+    It 'names in its header what is not covered' {
+        $header = [regex]::Match([IO.File]::ReadAllText($script:DeskGuard), '\A#![^\n]*\n((//[^\n]*\n)+)').Groups[1].Value -replace '\n// ', ' '
+        foreach ($gap in "a script that calls the store's functions or writes to the database", 'a command put together from pieces',
+            'a click by a browser or desktop tool in a window where the page is already open', 'a browser tool under a name the registration does not list', 'a program that is not Claude') {
+            $header | Should -Match $gap
+        }
+    }
+}
