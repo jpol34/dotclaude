@@ -203,6 +203,8 @@ The page on port 8750, and at a `.ts.net` address on the phone, is Jordan's. No 
 
 `review-desk-guard.cjs` refuses these before the shells, WebFetch and the browser and desktop tools. It is no guarantee:
 the top of the file names what it does not see. Never do a refused call another way; tell Jordan what waits for them.
+A refused call that only searches or writes the words may be reworded. A command that names a `.ts.net` host is refused
+too, also `ssh`, `scp` and `ping`.
 
 ## Secrets
 

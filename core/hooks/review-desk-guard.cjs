@@ -5,8 +5,9 @@
 // kurrent-desk or the desktop shortcut, or that reaches port 8750.
 // It reads a command as the shell would, so a search, a path or a commit message that holds the words passes.
 // Not covered: a script that calls the store's functions or writes to the database; a command inside a script file; a
-// command put together from pieces, which includes an alias; a click by a browser or desktop tool in a window where the
-// page is already open; a browser tool under a name the registration does not list; a program that is not Claude.
+// command put together from pieces, which includes an alias and a port or a name in a variable; a click by a browser or
+// desktop tool in a window where the page is already open; a browser tool under a name the registration does not list; a
+// program that is not Claude.
 const fs = require('fs');
 
 const PORT = '8750';
@@ -21,7 +22,8 @@ const WHOLE = /^(?:https?:[\\/]*)?([^\\/?#]+)/i;
 const LOCAL = String.raw`(?:localhost|127\.0\.0\.1|\[?::1\]?)`;
 const LOCAL_WITH_PORT = new RegExp(String.raw`(?<![\w.-])${LOCAL}:${PORT}(?!\d)`, 'i');
 const LOCAL_HOST = new RegExp(`^${LOCAL}$`, 'i');
-const PORT_WORD = new RegExp(`(?:^|[:=])${PORT}$`);
+const PORT_OPTION = /^-(?:p|-?[\w-]*port)$/i;
+const PORT_WITH_OPTION = new RegExp(`^-(?:p|-?[\\w-]*port[:=])${PORT}$`, 'i');
 const SOCKET = new RegExp(String.raw`${LOCAL}['"]?\s*,\s*['"]?${PORT}(?!\d)`, 'i');
 const DEVICE = new RegExp(String.raw`^/dev/(?:tcp|udp)/${LOCAL}/${PORT}$`, 'i');
 
@@ -37,6 +39,13 @@ const set = (names) => new Set(names.split(' '));
 const TEXT_TOOLS = set('echo printf grep egrep fgrep rg ag ack findstr select-string sls git gh cat head tail less more ls dir sed awk wc diff ' +
   'sort jq test [ [[ man which where type get-command gcm get-content gc set-content add-content out-file new-item get-childitem gci ' +
   'write-host write-output write-error netstat ss tailscale');
+// Of these, the ones whose output can hold a word of their arguments that no file or command gave them.
+const PRINTERS = set('echo printf write-output write-host sed awk jq');
+// They run the command in their arguments.
+const WRAPPERS = set('env sudo time timeout nohup nice setsid stdbuf winpty command builtin exec xargs');
+const WRAPPER_OPTION_WITH_VALUE = /^-[IdaLPsnEukg]$/;
+// They take a host and a port as separate words.
+const CONNECTORS = set('nc ncat netcat telnet test-netconnection tnc');
 const POSIX_SHELLS = set('bash sh zsh dash');
 const POWERSHELLS = set('pwsh powershell');
 const INTERPRETERS = set('python pythonw python3 py node deno bun perl ruby');
@@ -44,9 +53,17 @@ const START = set('start start-process saps');
 const OPENERS = set('start start-process saps explorer rundll32 invoke-item ii xdg-open msedge chrome firefox brave opera iexplore');
 const LAUNCHERS = new Set([...POSIX_SHELLS, ...POWERSHELLS, ...INTERPRETERS, ...OPENERS,
   ...set('env sudo time timeout nohup nice setsid stdbuf winpty command builtin exec call xargs parallel watch uvx pipx npx cmd wsl ssh')]);
+const INNER = new Set([...POSIX_SHELLS, ...POWERSHELLS, ...INTERPRETERS, ...set('eval iex invoke-expression cmd ssh wsl')]);
 const PREFIX = /^(?:if|then|else|elif|do|while|until|!|\{)$/;
 // Code in another language that starts a program or calls kurrent's own entry point.
-const STARTS_PROGRAM = /\b(?:subprocess|popen|system|startfile|spawn\w*|exec\w*|check_output|check_call|main)\b/i;
+const STARTS_PROGRAM = /\b(?:subprocess|popen|system|startfile|spawn\w*|exec\w*|check_output|check_call)\b/i;
+const CALLS_KURRENT = /\b(?:from|import)\s+kurrent\b|\bkurrent\.\w|['"]kurrent['"]/i;
+// Code in another language that can open an address.
+const OPENS_ADDRESS = /urllib|urlopen|urlretrieve|requests|httpx|aiohttp|https?\.(?:get|post|request|client)|HTTPConnection|['"](?:node:)?(?:https?|net)['"]|axios|undici|\bgot\b|fetch|goto|navigate|webbrowser|socket|connect|playwright|selenium|webdriver|puppeteer|LWP|HTTP::|Net::|open-uri|curl|wget/i;
+// PowerShell that compares or changes text, or that reads or writes a file.
+const TEXT_OPERATOR = /^-[ic]?(?:replace|split|join|match|notmatch|like|notlike|eq|ne|contains|notcontains|in|notin)$/i;
+const TEXT_METHOD = /\.(?:replace|split|contains|startswith|endswith|indexof)$/i;
+const TEXT_CLASS = /^\[(?:(?:System\.)?IO\.(?:File|Path|Directory)|regex|string)\]::\w+$/i;
 
 const PAGE = 'page';
 const DECIDES = 'decides';
@@ -85,9 +102,17 @@ function readCommands(text, ps) {
   const commands = [];
   let at = 0;
 
+  // The words of a command inside another one that can be in its output. A search does not print the address it looks for.
+  function printed(words, inner) {
+    const isPrinted = inner.some((command) => command.words.some(wordReachesPage) && PRINTERS.has(nameOf(programWords(command)[0])));
+    return isPrinted ? words : words.filter((word) => !wordReachesPage(word));
+  }
+
   function substitution() {
     at += 2;
-    return readList(')').join('/');
+    const before = commands.length;
+    const words = readList(')');
+    return printed(words, commands.slice(before)).join('/');
   }
 
   function backticks() {
@@ -97,7 +122,7 @@ function readCommands(text, ps) {
     at += code.length + 1;
     const inner = readCommands(code.replace(/\\([\\`$])/g, '$1'), false);
     commands.push(...inner);
-    return inner.flatMap((command) => command.words).join('/');
+    return printed(inner.flatMap((command) => command.words), inner).join('/');
   }
 
   function braces() {
@@ -255,10 +280,14 @@ function readCommands(text, ps) {
         endCommand(!isOr);
         at += isOr || next === '&' ? 2 : 1;
       } else if (char === '(' || (ps && char === '@' && next === '(')) {
+        const method = ps ? /[.:](\w+)$/.exec(word ?? '')?.[1] : undefined;
         endWord();
         target = false;
         at += char === '@' ? 2 : 1;
-        const inner = readList(')');
+        const before = commands.length;
+        const words = readList(')');
+        if (method && commands.length > before) commands.at(-1).argumentsOf = { method, owner: command };
+        const inner = ps && !method ? printed(words, commands.slice(before)) : words;
         // In PowerShell, brackets at the start give the program's name, and later ones give arguments.
         if (ps && !command.words.length) { if (inner.length) add(inner.join('/')); endWord(); } else if (ps) { command.words.push(...inner); all.push(...inner); }
       } else if (/[;&)]/.test(char) || (ps && /[{}]/.test(char))) { endCommand(); at++; }
@@ -294,29 +323,69 @@ function programWords(command) {
 const DECISION = new RegExp(`^OPTIONS(?:${DECISIONS.map(([group, verb]) => `${group}\\0OPTIONS${verb}`).join('|')})(?:\\0|$)`
   .replaceAll('OPTIONS', '(?:-[^\\0]*\\0(?:(?!-)[^\\0]*\\0)?)*'));
 
-function decides(words, isAnywhere) {
-  // A variable as the program can hold kurrent.
-  if (/^\$/.test(words[0]) && DECISION.test(words.slice(1).join('\0'))) return true;
-  return words.some((word, index) => (index === 0 || isAnywhere) && KURRENT.test(word) && DECISION.test(words.slice(index + 1).join('\0')));
+// With --help the command prints its usage and decides nothing. A ; ends the command of find -exec.
+function isDecision(words) {
+  if (!DECISION.test(words.join('\0'))) return false;
+  const end = words.findIndex((word) => word === ';');
+  return !(end < 0 ? words : words.slice(0, end)).some((word) => word === '--help' || word === '-h');
 }
 
+function decides(words, isAnywhere) {
+  // A variable as the program can hold kurrent.
+  if (/^\$/.test(words[0]) && isDecision(words.slice(1))) return true;
+  return words.some((word, index) => (index === 0 || isAnywhere) && KURRENT.test(word) && isDecision(words.slice(index + 1)));
+}
+
+// The place of the text tool that the words run, also behind wrappers such as timeout, or -1.
+function textToolAt(words) {
+  for (let at = 0; at < words.length;) {
+    const name = nameOf(words[at]);
+    if (name === 'find') {
+      const isText = words.every((word, index) => index <= at || !/^-(?:exec|ok)(?:dir)?$/.test(word) || textToolAt(words.slice(index + 1)) >= 0);
+      return isText ? at : -1;
+    }
+    if (name === 'command' && /^-[vV]$/.test(words[at + 1])) return at;
+    if (TEXT_TOOLS.has(name)) return name === 'tailscale' && words[at + 1] === 'nc' ? -1 : at;
+    if (!WRAPPERS.has(name)) return -1;
+    for (at++; /^-|^\w+=|^\d+(?:\.\d+)?[smhd]?$/.test(words[at] ?? '');) at += WRAPPER_OPTION_WITH_VALUE.test(words[at]) ? 2 : 1;
+  }
+  return -1;
+}
+
+// The arguments of a method open nothing themselves, unless one of them calls another method.
+const isPlainArguments = (words) => words.every((word) => !/^\[.*\]::\w|^\.\w+$|^\$.*\.\w+$/.test(word) || TEXT_CLASS.test(word) || TEXT_METHOD.test(word));
+const isTextExpression = ([start = '', next = '']) => TEXT_CLASS.test(start) || (/^\$/.test(start) && TEXT_METHOD.test(start)) ||
+  (!wordReachesPage(start) && (TEXT_OPERATOR.test(next) || /^\.\w+$/.test(next) && TEXT_METHOD.test(next)));
+
 const quoted = (word) => (/\s/.test(word) ? `"${word}"` : word);
+const posixQuoted = (word) => (/\s/.test(word) ? `'${word.replace(/'/g, "'\\''")}'` : word);
+
+// The place of the first word that is neither an option nor the value of one, or -1.
+function argumentAt(words, valuesOf) {
+  let at = 0;
+  while (at < words.length && /^[-+]/.test(words[at])) at += 1 + valuesOf(words[at]);
+  return at < words.length ? at : -1;
+}
+// -euo takes one value, and so does each o and O of a group.
+const shellValues = (option) => (/^--?(?:rcfile|init-file)$/.test(option) ? 1 : /^[-+]\w/.test(option) ? option.replace(/[^o]/gi, '').length : 0);
+const interpreterValues = (option) => (/^(?:-[WXr]|--(?:require|import|loader))$/.test(option) ? 1 : 0);
 
 // The code that a shell gets in its arguments, and whether that code is for PowerShell.
 function innerCode(name, rest) {
   const from = (index) => (index === rest.length - 1 ? rest[index] : rest.slice(index).map(quoted).join(' '));
   if (name === 'eval') return { code: rest.join(' '), ps: false };
   if (name === 'iex' || name === 'invoke-expression') return { code: rest.filter((word) => !/^-c\w*$/i.test(word)).join(' '), ps: true };
-  if (name === 'ssh' || name === 'wsl') return { code: rest.join(' '), ps: false };
+  if (name === 'ssh') return { code: rest.join(' '), ps: false };
+  // wsl hands on its arguments with their quotes, and a single one as a command line.
+  if (name === 'wsl') return { code: `${rest.join(' ')}\n${rest.map(posixQuoted).join(' ')}`, ps: false };
   if (name === 'cmd') {
     const index = rest.findIndex((word) => /^\/{1,2}[ckr]$/i.test(word));
     return index < 0 ? null : { code: from(index + 1), ps: true };
   }
   if (POSIX_SHELLS.has(name)) {
-    const index = rest.findIndex((word) => !word.startsWith('-') || /^-\w*c\w*$/.test(word));
-    if (index < 0 || !rest[index].startsWith('-')) return null;
-    const code = rest.slice(index + 1).find((word) => !word.startsWith('-'));
-    return { code: code ?? '', ps: false };
+    const index = argumentAt(rest, shellValues);
+    const options = index < 0 ? rest : rest.slice(0, index);
+    return options.some((word) => /^-\w*c\w*$/.test(word)) ? { code: rest[index] ?? '', ps: false } : null;
   }
   if (POWERSHELLS.has(name)) {
     for (let index = 0; index < rest.length; index++) {
@@ -334,8 +403,10 @@ function innerCode(name, rest) {
 const codeHoldsPage = (code) => textHoldsPage(code) || LOCAL_WITH_PORT.test(code) || SOCKET.test(code);
 
 function checkCode(code) {
-  if (codeHoldsPage(code)) return PAGE;
-  if (!STARTS_PROGRAM.test(code)) return null;
+  const startsProgram = STARTS_PROGRAM.test(code);
+  if ((startsProgram || OPENS_ADDRESS.test(code)) && codeHoldsPage(code)) return PAGE;
+  if (!startsProgram && !(/\bmain\b/.test(code) && CALLS_KURRENT.test(code))) return null;
+  if (/\breview desk\.lnk\b/i.test(code)) return OPENS;
   const words = code.split(/[\s'"`,;()[\]]+/).filter(Boolean);
   // Words of the code can stand between the name and the arguments, as in: from kurrent.cli import main.
   const at = words.findIndex((word) => KURRENT.test(word));
@@ -347,38 +418,70 @@ function wordReachesPage(word) {
   return !/\s/.test(word.trim()) && (isPageAsWhole(word) || textHoldsPage(word) || LOCAL_WITH_PORT.test(word));
 }
 
+// A local host and the port as separate words. The same number as another option's value is no port.
+function reachesByHostAndPort(words, isLauncher) {
+  const isHost = (word = '') => LOCAL_HOST.test(word.replace(/^-[\w-]+[:=]/, ''));
+  if (!words.some(isHost)) return false;
+  const isConnector = words.some((word, index) => (index === 0 || isLauncher) && CONNECTORS.has(nameOf(word)));
+  return words.some((word, index) => PORT_WITH_OPTION.test(word) ||
+    (word === PORT && (isConnector || PORT_OPTION.test(words[index - 1] ?? '') || (index > 0 && isHost(words[index - 1])))));
+}
+
+// The method's own command judges an address among its arguments.
+function checkArguments(words, { method, owner }) {
+  if (isTextExpression(programWords(owner))) return null;
+  if (/^(?:start|run|exec|shellexecute)$/i.test(method) && decides(words.flatMap((word) => word.split(/\s+/)), true)) return DECIDES;
+  return words.some((word) => DESK.test(word)) ? OPENS : null;
+}
+
 function checkCommand(command, isTyped) {
   if (command.targets.some((target) => DEVICE.test(target))) return PAGE;
   const words = programWords(command);
   const name = nameOf(words[0]);
   const rest = words.slice(1);
-  if (TEXT_TOOLS.has(name) && !(name === 'tailscale' && rest[0] === 'nc')) return null;
+  if (textToolAt(words) >= 0 || (command.ps && isTextExpression(words))) return null;
+  if (command.argumentsOf && isPlainArguments(words)) return checkArguments(words, command.argumentsOf);
 
   const isLauncher = LAUNCHERS.has(name) || rest.includes('run') || rest.includes('-exec');
-  // The shell or interpreter itself can come after a launcher: env bash -c, uv run python -c.
-  const at = isLauncher ? words.findIndex((word) => /^(?:eval|iex|invoke-expression|cmd|ssh|wsl)$/.test(nameOf(word)) || POSIX_SHELLS.has(nameOf(word)) || POWERSHELLS.has(nameOf(word)) || INTERPRETERS.has(nameOf(word))) : 0;
-  const inner = nameOf(words[at]);
-  const innerWords = words.slice(at + 1);
   const onStdin = [...command.stdin];
-  if (command.from) onStdin.push(...command.from.stdin, programWords(command.from).slice(TEXT_TOOLS.has(nameOf(programWords(command.from)[0])) ? 1 : 0).join(' '));
-  if (INTERPRETERS.has(inner)) {
-    const option = innerWords.findIndex((word) => /^(?:-\w*[ce]|--eval|-p|--print|eval)$/.test(word));
-    const module = innerWords.findIndex((word) => /^-m/.test(word));
-    const isScript = innerWords.some((word) => !word.startsWith('-'));
-    const code = option >= 0 && (module < 0 || option < module) ? [innerWords[option + 1] ?? ''] : isScript ? [] : onStdin;
-    for (const text of code) { const found = checkCode(text); if (found) return found; }
-  } else {
+  let piped = [];
+  if (command.from) {
+    piped = programWords(command.from);
+    onStdin.push(...command.from.stdin, piped.slice(textToolAt(piped) + 1).join(' '));
+  }
+  let inlineCode;
+  // A shell or interpreter can come after a launcher or a script: env bash -c, bash run.sh python -c.
+  for (let at = 0; at < (isTyped && !isLauncher ? 1 : words.length); at++) {
+    const inner = nameOf(words[at]);
+    if (!INNER.has(inner)) continue;
+    const innerWords = words.slice(at + 1);
+    const getsStdin = at === 0 || isLauncher;
+    if (INTERPRETERS.has(inner)) {
+      const script = argumentAt(innerWords, interpreterValues);
+      const option = innerWords.findIndex((word) => /^(?:-\w*[ce]|--eval|-p|--print|eval)$/.test(word));
+      const module = innerWords.findIndex((word) => /^-m/.test(word));
+      const dash = innerWords.indexOf('-');
+      const isScript = script >= 0 && !(dash >= 0 && dash < script);
+      const isInline = option >= 0 && (module < 0 || option < module);
+      const code = isInline ? [innerWords[option + 1] ?? ''] : isScript || !getsStdin ? [] : onStdin;
+      for (const text of code) { const found = checkCode(text); if (found) return found; }
+      // An option after the script's name belongs to the script, or to a shell that the script starts.
+      if (isInline && (script < 0 || option <= script)) { inlineCode = innerWords[option + 1]; break; }
+      continue;
+    }
     const code = innerCode(inner, innerWords);
-    const isShell = POSIX_SHELLS.has(inner) || POWERSHELLS.has(inner) || /^(?:iex|invoke-expression|cmd|ssh|wsl)$/.test(inner);
+    const isRemote = inner === 'ssh' || inner === 'wsl';
     if (code) {
       const found = checkShell(code.code, code.ps, isTyped);
       if (found) return found;
     }
-    if (isShell && (!code?.code || code.code === '-' || inner === 'ssh' || inner === 'wsl')) {
-      for (const text of onStdin) { const found = checkShell(text, !POSIX_SHELLS.has(inner) && inner !== 'ssh' && inner !== 'wsl', isTyped); if (found) return found; }
+    if (getsStdin && inner !== 'eval' && (!code?.code || code.code === '-' || isRemote)) {
+      for (const text of onStdin) { const found = checkShell(text, !POSIX_SHELLS.has(inner) && !isRemote, isTyped); if (found) return found; }
     }
+    if (!code) continue;
+    if (isRemote) break;
     // The words of the code are not arguments of the shell.
-    if (code && inner !== 'ssh' && inner !== 'wsl') return null;
+    return null;
   }
 
   // Start-Process takes the program and its arguments in any order, and several arguments in one text.
@@ -386,10 +489,10 @@ function checkCommand(command, isTyped) {
   const flat = started < 0 || !(started === 0 || isLauncher) ? null : words.slice(started + 1).flatMap((word) => word.split(/[\s'"]+/)).filter(Boolean);
   if (decides(words, !isTyped || isLauncher) || (flat && decides([...flat, ...flat], true))) return DECIDES;
   if (words.some((word, index) => (index === 0 || isLauncher) && DESK.test(word))) return OPENS;
-  if (command.words.some(wordReachesPage)) return PAGE;
+  if (OPENERS.has(name) && piped.some((word) => DESK.test(word))) return OPENS;
+  if (command.words.some((word) => word !== inlineCode && wordReachesPage(word))) return PAGE;
   if (OPENERS.has(name) && words.some(textHoldsPage)) return PAGE;
-  if (words.some((word) => LOCAL_HOST.test(word.replace(/^-[\w-]+[:=]/, ''))) && words.some((word) => PORT_WORD.test(word))) return PAGE;
-  return null;
+  return reachesByHostAndPort(words, isLauncher) ? PAGE : null;
 }
 
 // isTyped: the text is typed by keys, so only a command at its start counts.

@@ -421,7 +421,16 @@ Describe 'review-desk-guard hook' {
             @{ Tool = 'Bash'; Form = 'bash C:/x/testslot.sh uv run kurrent {0}' }
             @{ Tool = 'Bash'; Form = 'strongbox run -- kurrent {0}' }
             @{ Tool = 'Bash'; Form = 'bash -c "cd /x; uv run kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'bash -euo pipefail -c "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'bash -o errexit -O extglob +o posix -c "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'bash --rcfile x -c "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'bash -c -o pipefail "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'bash C:/x/testslot.sh bash -c "uv run kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'python run.py bash -euo pipefail -c "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'ssh -p 22 made-up "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'wsl -d Ubuntu bash -lc "kurrent {0}"' }
             @{ Tool = 'Bash'; Form = "pwsh -NoProfile -Command 'uv run kurrent {0}'" }
+            @{ Tool = 'Bash'; Form = "pwsh -ExecutionPolicy Bypass -WorkingDirectory C:/x -Command 'kurrent {0}'" }
             @{ Tool = 'Bash'; Form = 'cmd //c "kurrent {0}"' }
             @{ Tool = 'Bash'; Form = 'echo "done: $(kurrent {0})"' }
             @{ Tool = 'Bash'; Form = 'echo `kurrent {0}`' }
@@ -438,6 +447,7 @@ Describe 'review-desk-guard hook' {
             @{ Tool = 'PowerShell'; Form = '& (Join-Path $x "kurrent.exe") {0}' }
             @{ Tool = 'PowerShell'; Form = 'Start-Process kurrent -ArgumentList "{0}" -Wait' }
             @{ Tool = 'PowerShell'; Form = 'Start-Process -ArgumentList "run kurrent {0}" -FilePath uv' }
+            @{ Tool = 'PowerShell'; Form = '[Diagnostics.Process]::Start("kurrent", "{0}")' }
             @{ Tool = 'PowerShell'; Form = '$r = kurrent {0}' }
             @{ Tool = 'PowerShell'; Form = 'if ($x) { kurrent {0} }' }
             @{ Tool = 'PowerShell'; Form = "iex 'kurrent {0}'" }
@@ -469,28 +479,79 @@ Describe 'review-desk-guard hook' {
             $process.WaitForExit()
             [pscustomobject]@{ Code = $process.ExitCode; Out = $out.Result; Err = $err.Result; Time = $clock.ElapsedMilliseconds }
         }
-        function Assert-DeskRefused($ToolInput, [string]$Tool, [string]$Reason) {
-            $result = Invoke-DeskGuard (New-DeskPayload $ToolInput $Tool)
+
+        # One node process runs the whole hook file once for each line it gets, in a fresh context. A start of node for
+        # each of the several hundred cases takes minutes.
+        $start = [Diagnostics.ProcessStartInfo]::new($script:DeskNode)
+        $start.ArgumentList.Add('-e')
+        $start.ArgumentList.Add(@'
+const fs = require('fs');
+const hook = new (require('vm').Script)(fs.readFileSync(process.argv[1], 'utf8'));
+require('readline').createInterface({ input: process.stdin }).on('line', (payload) => {
+  const result = { Code: 0, Out: '', Err: '' };
+  const write = (fd, text) => { result[fd === 2 ? 'Err' : 'Out'] += text; };
+  const ended = { exitCode: 0 };
+  const names = { fs: { readFileSync: () => payload, writeSync: write } };
+  try {
+    hook.runInNewContext({ require: (name) => names[name], process: ended, console: { log: (text) => write(1, text) }, URL, Buffer });
+    result.Code = ended.exitCode;
+  } catch (error) { result.Code = 1; result.Err += error; }
+  fs.writeSync(1, JSON.stringify(result) + '\n');
+});
+'@)
+        $start.ArgumentList.Add($script:DeskGuard)
+        $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+        $start.StandardInputEncoding = $start.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+        $script:DeskShared = [Diagnostics.Process]::Start($start)
+        function Invoke-SharedDeskGuard([string]$Payload) {
+            $script:DeskShared.StandardInput.WriteLine($Payload)
+            $script:DeskShared.StandardInput.Flush()
+            $line = $script:DeskShared.StandardOutput.ReadLine()
+            if (-not $line) { throw 'The node process that runs the hook has ended.' }
+            $line | ConvertFrom-Json
+        }
+        function Assert-DeskRefused($ToolInput, [string]$Tool, [string]$Reason, [switch]$OwnStart) {
+            $payload = New-DeskPayload $ToolInput $Tool
+            $result = if ($OwnStart) { Invoke-DeskGuard $payload } else { Invoke-SharedDeskGuard $payload }
             $result.Code | Should -Be 2 -Because "$Tool must be refused: $($ToolInput | ConvertTo-Json -Compress -Depth 9)"
             $result.Err | Should -BeLike "BLOCKED by review-desk-guard: $Reason"
             @($result.Err.Trim() -split "`n").Count | Should -Be 1
         }
-        function Assert-DeskAllowed($ToolInput, [string]$Tool) {
-            $result = Invoke-DeskGuard (New-DeskPayload $ToolInput $Tool)
+        function Assert-DeskAllowed($ToolInput, [string]$Tool, [switch]$OwnStart) {
+            $payload = New-DeskPayload $ToolInput $Tool
+            $result = if ($OwnStart) { Invoke-DeskGuard $payload } else { Invoke-SharedDeskGuard $payload }
             $result.Err | Should -BeNullOrEmpty -Because "$Tool must be allowed: $($ToolInput | ConvertTo-Json -Compress -Depth 9)"
             $result.Out | Should -BeNullOrEmpty
             $result.Code | Should -Be 0
         }
     }
 
+    AfterAll {
+        # Node ends by itself when its input closes. It has already ended when the hook could not be loaded.
+        try { $script:DeskShared.StandardInput.Close() } catch [IO.IOException] { }
+        $script:DeskShared.WaitForExit()
+        $script:DeskShared.Dispose()
+    }
+
+    It 'refuses with exit code 2 and one line, and allows in silence, as Claude Code starts it for <Tool>' -ForEach @(
+        @{ Tool = 'Bash'; Field = 'command'; Refused = 'kurrent desk open'; Allowed = 'kurrent desk status' }
+        @{ Tool = 'PowerShell'; Field = 'command'; Refused = 'kurrent desk open'; Allowed = 'kurrent desk status' }
+        @{ Tool = 'WebFetch'; Field = 'url'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+        @{ Tool = 'mcp__claude-in-chrome__navigate'; Field = 'url'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+        @{ Tool = 'mcp__playwright__browser_navigate'; Field = 'url'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+        @{ Tool = 'mcp__computer-use__type'; Field = 'text'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+        @{ Tool = 'mcp__windows-mcp__Type'; Field = 'text'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+        @{ Tool = 'mcp__Claude_Browser__navigate'; Field = 'url'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+        @{ Tool = 'mcp__remote-devices__open'; Field = 'target'; Refused = 'http://localhost:8750/'; Allowed = 'http://localhost:8751/' }
+    ) {
+        Assert-DeskRefused @{ $Field = $Refused } $Tool '*' -OwnStart
+        Assert-DeskAllowed @{ $Field = $Allowed } $Tool -OwnStart
+    }
+
     It 'refuses each decision and allows the other commands through <Tool>: <Form>' -ForEach $script:DeskWays {
-        # Every argument through the plain way of each tool, and a few through the others: each call starts node.
-        $refused = @('--agent a.json proof approve 3', 'desk open')
-        $allowed = @('proof audit')
-        if ($Form -eq 'uv run kurrent {0}') {
-            $refused += 'review settle 12', 'proof approve 3', 'proof withdraw 3', 'proof --agent=a.json approve 3'
-            $allowed += 'review show 3', '--agent a.json proof audit', 'desk status', 'desk start', 'desk stop', 'desk install', 'desk notice'
-        }
+        $refused = '--agent a.json proof approve 3', 'desk open', 'review settle 12', 'proof approve 3', 'proof withdraw 3', 'proof --agent=a.json approve 3'
+        $allowed = 'proof audit', 'review show 3', '--agent a.json proof audit', 'desk status', 'desk start', 'desk stop', 'desk install', 'desk notice',
+            'proof approve --help', 'review settle -h'
         foreach ($arguments in $refused) {
             Assert-DeskRefused @{ command = $Form.Replace('{0}', $arguments) } $Tool '*are for Jordan alone*'
         }
@@ -510,6 +571,10 @@ Describe 'review-desk-guard hook' {
         @{ Tool = 'PowerShell'; Command = '$p = Start-Process -FilePath kurrent-desk -PassThru' }
         @{ Tool = 'PowerShell'; Command = '& "$HOME\Desktop\Review desk.lnk"' }
         @{ Tool = 'PowerShell'; Command = 'Invoke-Item (Join-Path $HOME "Desktop\Review desk.lnk")' }
+        @{ Tool = 'PowerShell'; Command = '[Diagnostics.Process]::Start("kurrent-desk")' }
+        @{ Tool = 'PowerShell'; Command = '$shell.Run("C:\x\Review desk.lnk")' }
+        @{ Tool = 'PowerShell'; Command = 'gci "Desktop\Review desk.lnk" | ii' }
+        @{ Tool = 'Bash'; Command = "python -c `"import os; os.startfile(r'C:\x\Review desk.lnk')`"" }
         @{ Tool = 'mcp__windows-mcp__PowerShell'; Command = 'ii "$HOME\Desktop\Review desk.lnk"' }
     ) {
         Assert-DeskRefused @{ command = $Command } $Tool '*opens Kurrent''s review page*'
@@ -534,15 +599,40 @@ Describe 'review-desk-guard hook' {
         @{ Tool = 'PowerShell'; Command = 'Test-NetConnection -ComputerName localhost -Port 8750' }
         @{ Tool = 'PowerShell'; Command = "[Net.Sockets.TcpClient]::new('localhost', 8750)" }
         @{ Tool = 'PowerShell'; Command = "(New-Object Net.WebClient).DownloadString('http://localhost:8750/')" }
+        @{ Tool = 'Bash'; Command = "bash -euo pipefail -c 'curl -s http://localhost:8750/'" }
+        @{ Tool = 'Bash'; Command = "python -X utf8 - <<'EOF'`nimport urllib.request as u`nu.urlopen('http://localhost:8750/')`nEOF" }
+        @{ Tool = 'Bash'; Command = "python - a.json <<'EOF'`nimport urllib.request as u`nu.urlopen('http://localhost:8750/')`nEOF" }
+        @{ Tool = 'Bash'; Command = 'python -c "import sys, httpx; httpx.get(sys.argv[1])" http://localhost:8750/' }
+        @{ Tool = 'Bash'; Command = "node -e `"require('http').get('http://localhost:8750/')`"" }
+        @{ Tool = 'Bash'; Command = 'x=$(curl -s http://localhost:8750/)' }
+        @{ Tool = 'Bash'; Command = 'curl $(echo http://localhost:8750/)' }
+        @{ Tool = 'Bash'; Command = 'timeout 5 curl http://localhost:8750/' }
+        @{ Tool = 'Bash'; Command = 'find . -name a -exec curl http://localhost:8750/ \;' }
+        @{ Tool = 'Bash'; Command = 'timeout 5 nc -w 3 localhost -z 8750' }
+        @{ Tool = 'Bash'; Command = 'python client.py --host localhost --port 8750' }
+        @{ Tool = 'Bash'; Command = 'python client.py --port=8750 --host=127.0.0.1' }
+        @{ Tool = 'Bash'; Command = 'psql -h localhost -p 8750' }
+        @{ Tool = 'Bash'; Command = 'python client.py localhost 8750' }
+        @{ Tool = 'Bash'; Command = 'ssh me@pi.made-up.ts.net uptime' }
+        @{ Tool = 'PowerShell'; Command = '(iwr http://localhost:8750/).Content -replace "a", "b"' }
+        @{ Tool = 'PowerShell'; Command = 'if(iwr http://localhost:8750/){ 1 }' }
+        @{ Tool = 'PowerShell'; Command = '$c.DownloadString("http://localhost:8750/")' }
+        @{ Tool = 'PowerShell'; Command = '[Diagnostics.Process]::Start("http://localhost:8750/")' }
+        @{ Tool = 'PowerShell'; Command = '[IO.File]::WriteAllText("a", [Net.WebClient]::new().DownloadString("http://localhost:8750/"))' }
         @{ Tool = 'mcp__windows-mcp__PowerShell'; Command = 'chrome.exe localhost:8750' }
     ) {
         Assert-DeskRefused @{ command = $Command } $Tool '*reaches Kurrent''s review page*'
     }
 
-    It 'refuses a program started from inline code: <_>' -ForEach @(
+    It 'refuses a decision in inline code or next to a harmless command: <_>' -ForEach @(
         "python -c `"import subprocess; subprocess.run(['kurrent', 'proof', 'approve', '3'])`""
         "python -c `"from kurrent.cli import main; main(['proof', 'approve', '3'])`""
         "node -e `"require('child_process').execSync('uv run kurrent review settle 4')`""
+        "python -W ignore - <<'EOF'`nimport subprocess`nsubprocess.run(['kurrent', 'proof', 'approve', '3'])`nEOF"
+        'find . -exec kurrent proof approve 3 \; -exec echo --help \;'
+        'kurrent proof approve 3; kurrent proof approve --help'
+        "bash -c 'kurrent proof approve 3' --help"
+        'time echo "kurrent proof approve 3" | bash'
     ) {
         Assert-DeskRefused @{ command = $_ } 'Bash' '*are for Jordan alone*'
     }
@@ -567,6 +657,26 @@ Describe 'review-desk-guard hook' {
         @{ Tool = 'Bash'; Command = 'tailscale serve --bg 8750' }
         @{ Tool = 'Bash'; Command = 'tailscale serve status && tailscale status' }
         @{ Tool = 'Bash'; Command = 'netstat -ano | findstr 8750' }
+        @{ Tool = 'Bash'; Command = "n=`$(grep -rc 'http://localhost:8750' docs)" }
+        @{ Tool = 'Bash'; Command = 'for f in $(grep -rl "http://localhost:8750" docs); do echo $f; done' }
+        @{ Tool = 'Bash'; Command = 'n=`rg -c "http://localhost:8750" docs`' }
+        @{ Tool = 'Bash'; Command = "timeout 60 rg -n 'http://localhost:8750' . && time rg 'http://localhost:8750'" }
+        @{ Tool = 'Bash'; Command = "git ls-files | xargs -d '\n' -n 20 grep -l 'http://localhost:8750'" }
+        @{ Tool = 'Bash'; Command = "env LC_ALL=C nice -n 5 grep -r 'http://localhost:8750' ." }
+        @{ Tool = 'Bash'; Command = "find docs -name '*.md' -exec grep -l 'http://localhost:8750' {} +" }
+        @{ Tool = 'Bash'; Command = 'command -v kurrent-desk' }
+        @{ Tool = 'Bash'; Command = "python - <<'EOF'`nfrom pathlib import Path`nPath('a.md').write_text('Jordan opens http://localhost:8750')`nEOF" }
+        @{ Tool = 'Bash'; Command = "python - <<'EOF'`ndef main():`n    open('a.md', 'w').write('kurrent review settle waits')`nmain()`nEOF" }
+        @{ Tool = 'Bash'; Command = "perl -0pi -e 's#http://localhost:8750#x#' a.md" }
+        @{ Tool = 'Bash'; Command = 'python train.py --host localhost --steps 8750' }
+        @{ Tool = 'Bash'; Command = "psql -h localhost -c 'select * from t where id=8750'" }
+        @{ Tool = 'Bash'; Command = 'uv run pytest -k 8750 --host localhost' }
+        @{ Tool = 'Bash'; Command = 'bash -euo pipefail run.sh && bash -euo pipefail -c "kurrent proof audit"' }
+        @{ Tool = 'PowerShell'; Command = "(Get-Content a.md) -replace 'http://localhost:8750', 'x' | Set-Content a.md" }
+        @{ Tool = 'PowerShell'; Command = '$c = $c.Replace("http://localhost:8750", "x")' }
+        @{ Tool = 'PowerShell'; Command = '$c = $c.Replace("kurrent-desk", "x")' }
+        @{ Tool = 'PowerShell'; Command = '[IO.File]::WriteAllText("a.md", (Get-Content -Raw a.md).Replace("http://localhost:8750", "x"))' }
+        @{ Tool = 'PowerShell'; Command = 'if ($line -match "http://localhost:8750") { $n++ }' }
         @{ Tool = 'PowerShell'; Command = '& "C:\Program Files\Tailscale\tailscale.exe" serve --bg 8750' }
         @{ Tool = 'PowerShell'; Command = 'Get-NetTCPConnection -LocalPort 8750 | Select-Object OwningProcess' }
         @{ Tool = 'PowerShell'; Command = 'Select-String -Path src\*.py -Pattern "proof approve"' }
@@ -650,7 +760,7 @@ Describe 'review-desk-guard hook' {
         # Node alone is measured in the same rounds, because other work on the PC stretches both.
         $best = [double]::MaxValue
         $node = [double]::MaxValue
-        foreach ($round in 1..10) {
+        foreach ($round in 1..5) {
             $result = Invoke-DeskGuard $payload
             $result.Code | Should -Be 0
             $best = [Math]::Min($best, $result.Time)
