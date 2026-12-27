@@ -53,7 +53,8 @@ const START = set('start start-process saps');
 const OPENERS = set('start start-process saps explorer rundll32 invoke-item ii xdg-open msedge chrome firefox brave opera iexplore');
 const LAUNCHERS = new Set([...POSIX_SHELLS, ...POWERSHELLS, ...INTERPRETERS, ...OPENERS,
   ...set('env sudo time timeout nohup nice setsid stdbuf winpty command builtin exec call xargs parallel watch uvx pipx npx cmd wsl ssh')]);
-const INNER = new Set([...POSIX_SHELLS, ...POWERSHELLS, ...INTERPRETERS, ...set('eval iex invoke-expression cmd ssh wsl')]);
+const EVALUATORS = set('eval iex invoke-expression');
+const INNER = new Set([...POSIX_SHELLS, ...POWERSHELLS, ...INTERPRETERS, ...EVALUATORS, ...set('cmd ssh wsl')]);
 const PREFIX = /^(?:if|then|else|elif|do|while|until|!|\{)$/;
 // Code in another language that starts a program or calls kurrent's own entry point.
 const STARTS_PROGRAM = /\b(?:subprocess|popen|system|startfile|spawn\w*|exec\w*|check_output|check_call)\b/i;
@@ -454,11 +455,13 @@ function checkCommand(command, isTyped) {
   for (let at = 0; at < (isTyped && !isLauncher ? 1 : words.length); at++) {
     const inner = nameOf(words[at]);
     if (!INNER.has(inner)) continue;
+    // Further on these words are ordinary arguments.
+    if (at > 0 && EVALUATORS.has(inner)) continue;
     const innerWords = words.slice(at + 1);
     const getsStdin = at === 0 || isLauncher;
     if (INTERPRETERS.has(inner)) {
       const script = argumentAt(innerWords, interpreterValues);
-      const option = innerWords.findIndex((word) => /^(?:-\w*[ce]|--eval|-p|--print|eval)$/.test(word));
+      const option = innerWords.findIndex((word) => /^(?:-(?![WX])\w*[ce]|--eval|-p|--print|eval)$/.test(word));
       const module = innerWords.findIndex((word) => /^-m/.test(word));
       const dash = innerWords.indexOf('-');
       const isScript = script >= 0 && !(dash >= 0 && dash < script);

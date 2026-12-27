@@ -422,6 +422,9 @@ Describe 'review-desk-guard hook' {
             @{ Tool = 'Bash'; Form = 'strongbox run -- kurrent {0}' }
             @{ Tool = 'Bash'; Form = 'bash -c "cd /x; uv run kurrent {0}"' }
             @{ Tool = 'Bash'; Form = 'bash -euo pipefail -c "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'kurrent {0} --note eval' }
+            @{ Tool = 'Bash'; Form = 'uv run kurrent {0} --note eval later' }
+            @{ Tool = 'PowerShell'; Form = 'kurrent {0} --note iex' }
             @{ Tool = 'Bash'; Form = 'bash -o errexit -O extglob +o posix -c "kurrent {0}"' }
             @{ Tool = 'Bash'; Form = 'bash --rcfile x -c "kurrent {0}"' }
             @{ Tool = 'Bash'; Form = 'bash -c -o pipefail "kurrent {0}"' }
@@ -600,6 +603,8 @@ require('readline').createInterface({ input: process.stdin }).on('line', (payloa
         @{ Tool = 'PowerShell'; Command = "[Net.Sockets.TcpClient]::new('localhost', 8750)" }
         @{ Tool = 'PowerShell'; Command = "(New-Object Net.WebClient).DownloadString('http://localhost:8750/')" }
         @{ Tool = 'Bash'; Command = "bash -euo pipefail -c 'curl -s http://localhost:8750/'" }
+        @{ Tool = 'Bash'; Command = 'curl -s http://localhost:8750/ -o out/eval' }
+        @{ Tool = 'Bash'; Command = "python -Wignore - <<'EOF'`nimport urllib.request as u`nu.urlopen('http://localhost:8750/')`nEOF" }
         @{ Tool = 'Bash'; Command = "python -X utf8 - <<'EOF'`nimport urllib.request as u`nu.urlopen('http://localhost:8750/')`nEOF" }
         @{ Tool = 'Bash'; Command = "python - a.json <<'EOF'`nimport urllib.request as u`nu.urlopen('http://localhost:8750/')`nEOF" }
         @{ Tool = 'Bash'; Command = 'python -c "import sys, httpx; httpx.get(sys.argv[1])" http://localhost:8750/' }
