@@ -115,6 +115,17 @@ Describe 'Get-DesiredSettings' {
         $d.extraKnownMarketplaces.workshop.source.source | Should -Be 'directory'
         $d.extraKnownMarketplaces.workshop.source.path | Should -Be 'C:\Users\jorda\projects\workshop-live'
     }
+
+    It 'home limits a session to 6 agents at once and work keeps the default' {
+        $homeSettings = Get-DesiredSettings -Repo $RepoRoot -Profile home
+        $homeSettings.env['CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS'] | Should -BeExactly '6'
+        $homeSettings.env['CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS'] | Should -BeOfType [string]
+        $homeSettings.env.Keys | Should -Contain 'CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION'
+
+        $workSettings = Get-DesiredSettings -Repo $RepoRoot -Profile work
+        $workSettings.env.Keys | Should -Contain 'CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION'
+        $workSettings.env.Keys | Should -Not -Contain 'CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS'
+    }
 }
 
 Describe 'Get-SettingsPlan' {
