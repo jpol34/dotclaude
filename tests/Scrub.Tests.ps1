@@ -341,9 +341,44 @@ Describe 'Invoke-Scrub -Range forms' {
         $sha = (git -C $clone rev-parse HEAD).Trim()
         @((Invoke-Scrub -Repo $clone -LocalDir (New-LocalDir) -Profile home -Range "$sha --not --remotes").Findings).Rule | Should -Be @('aws-access-key')
     }
+
+    It 'passes a range that holds no commits: <Form>' -ForEach @(
+        @{ Form = '<sha> --not --remotes' }
+        @{ Form = '<sha>..<sha>' }
+    ) {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = $Fixtures['slack-token'] + "`n" }
+        $sha = (git -C $repo rev-parse HEAD).Trim()
+        git -C $repo update-ref refs/remotes/origin/main $sha
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home -Range $Form.Replace('<sha>', $sha)
+        $r.Ok | Should -BeTrue
+        @($r.Findings).Count | Should -Be 0
+    }
+
+    It 'throws when git cannot read the range' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
+        { Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home -Range ('1' * 40 + ' --not --remotes') } |
+            Should -Throw -ExpectedMessage 'git log failed*'
+    }
 }
 
 Describe 'Invoke-Scrub -Staged' {
+    It 'passes when nothing is staged and still scans the draft message' {
+        $repo = New-TestRepo
+        Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
+        (Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home -Staged).Ok | Should -BeTrue
+        $r = Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home -Staged -Message $Fixtures['aws-access-key']
+        @($r.Findings).Rule | Should -Be @('aws-access-key')
+    }
+
+    It 'throws when git cannot read the staged diff' {
+        $repo = New-TestRepo
+        [IO.File]::WriteAllText((Join-Path $repo '.git' 'index'), 'not an index')
+        { Invoke-Scrub -Repo $repo -LocalDir (New-LocalDir) -Profile home -Staged } |
+            Should -Throw -ExpectedMessage 'git diff failed*'
+    }
+
     It 'scans staged added lines and the draft message' {
         $repo = New-TestRepo
         Add-TestCommit -Repo $repo -Files @{ 'a.txt' = "ok`n" }
@@ -599,6 +634,14 @@ Describe 'pre-push hook end to end' {
             Set-HouseList -LocalDir $HookLocal -Words @($PlainQuote) | Out-Null
             git -C $Worktree reset -q --hard HEAD~1
         }
+    }
+
+    It 'passes a new branch at a commit the remote already has' {
+        $r = Invoke-Push $Clone @('main:refs/heads/same')
+        $r.Code | Should -Be 0 -Because $r.Text
+        Test-RemoteRef 'same' | Should -BeTrue
+        $sha = (git -C $Clone rev-parse main).Trim()
+        (@(Get-Content -LiteralPath $HookLog)[0] -split '\|')[1] | Should -Be "$sha --not --remotes"
     }
 
     It 'lets a branch delete through without scanning' {

@@ -232,7 +232,7 @@ function Invoke-Scrub {
     $diffArgs = @('-U0', '--no-color', '--no-ext-diff', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/')
 
     if ($Staged) {
-        $diff = Invoke-ScrubGit -Repo $Repo -Arguments (@('diff', '--cached') + $diffArgs)
+        $diff = @(Invoke-ScrubGit -Repo $Repo -Arguments (@('diff', '--cached') + $diffArgs))
         Add-ScrubFindings -Findings $findings -Entries @(Get-DiffAddedLines -DiffLines $diff) -Rules $rules
         if ($Message) {
             Add-ScrubFindings -Findings $findings -Entries @(Get-MessageLines -File 'commit message' -Message $Message) -Rules $rules
@@ -250,7 +250,7 @@ function Invoke-Scrub {
             # A range may be several revision arguments, such as "<sha> --not --remotes".
             $revs = @($Range -split '\s+' | Where-Object { $_ })
             $logArgs = @('log', '--root', '--diff-merges=first-parent', '--format=%x01%H%n%B%x01', '-p') + $diffArgs + $revs
-            $log = Invoke-ScrubGit -Repo $Repo -Arguments $logArgs
+            $log = @(Invoke-ScrubGit -Repo $Repo -Arguments $logArgs)
             Add-ScrubFindings -Findings $findings -Entries @(Get-LogEntries -LogLines $log) -Rules $rules
         }
     }
