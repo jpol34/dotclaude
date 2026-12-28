@@ -499,8 +499,17 @@ function checkCommand(command, isTyped) {
   return reachesByHostAndPort(words, isLauncher) ? PAGE : null;
 }
 
+// Code can hold code that is read on its own as well, so each text is read once: otherwise every eval doubles the time.
+const answers = new Map();
+
 // isTyped: the text is typed by keys, so only a command at its start counts.
 function checkShell(text, ps, isTyped = false) {
+  const key = `${Boolean(ps)} ${Boolean(isTyped)} ${text}`;
+  if (!answers.has(key)) answers.set(key, readShell(text, ps, isTyped));
+  return answers.get(key);
+}
+
+function readShell(text, ps, isTyped) {
   for (const command of readCommands(text, ps)) {
     const found = checkCommand(command, isTyped);
     if (found) return found;

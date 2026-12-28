@@ -781,6 +781,19 @@ require('readline').createInterface({ input: process.stdin }).on('line', (payloa
         $best | Should -BeLessThan ($node + [Math]::Max(150, 2 * $node))
     }
 
+    It 'reads a command with many words that start code in a short time: <Word>' -ForEach @(
+        @{ Tool = 'Bash'; Word = 'eval' }
+        @{ Tool = 'PowerShell'; Word = 'iex' }
+    ) {
+        # Seventeen words take seconds when each one doubles the work, and the run still ends.
+        $many = 'x' + (" $Word a" * 17)
+        $node = (Invoke-DeskGuard '{}' -Script '-e', 'fs.readFileSync(0)').Time
+        $result = Invoke-DeskGuard (New-DeskPayload @{ command = $many } $Tool)
+        $result.Code | Should -Be 0
+        $result.Time | Should -BeLessThan ($node + 1000)
+        Assert-DeskRefused @{ command = "$many; kurrent proof approve 3" } $Tool '*are for Jordan alone*'
+    }
+
     It 'is registered once, on PreToolUse, for the shells, WebFetch and the browser and desktop tools' {
         $hooks = (Get-Content -Raw (Join-Path $RepoRoot 'core' 'settings.json') | ConvertFrom-Json).hooks
         $places = @(foreach ($hookEvent in $hooks.PSObject.Properties) {
