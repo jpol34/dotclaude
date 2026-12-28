@@ -425,6 +425,11 @@ Describe 'review-desk-guard hook' {
             @{ Tool = 'Bash'; Form = 'kurrent {0} --note eval' }
             @{ Tool = 'Bash'; Form = 'uv run kurrent {0} --note eval later' }
             @{ Tool = 'PowerShell'; Form = 'kurrent {0} --note iex' }
+            @{ Tool = 'Bash'; Form = 'time eval "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'command eval "kurrent {0}"' }
+            @{ Tool = 'Bash'; Form = 'f() { eval "kurrent {0}"; }; f' }
+            @{ Tool = 'PowerShell'; Form = ". iex 'kurrent {0}'" }
+            @{ Tool = 'PowerShell'; Form = "return iex 'kurrent {0}'" }
             @{ Tool = 'Bash'; Form = 'bash -o errexit -O extglob +o posix -c "kurrent {0}"' }
             @{ Tool = 'Bash'; Form = 'bash --rcfile x -c "kurrent {0}"' }
             @{ Tool = 'Bash'; Form = 'bash -c -o pipefail "kurrent {0}"' }
@@ -631,6 +636,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', (payloa
 
     It 'refuses a decision in inline code or next to a harmless command: <_>' -ForEach @(
         "python -c `"import subprocess; subprocess.run(['kurrent', 'proof', 'approve', '3'])`""
+        "perl -We `"system('kurrent proof approve 3')`""
         "python -c `"from kurrent.cli import main; main(['proof', 'approve', '3'])`""
         "node -e `"require('child_process').execSync('uv run kurrent review settle 4')`""
         "python -W ignore - <<'EOF'`nimport subprocess`nsubprocess.run(['kurrent', 'proof', 'approve', '3'])`nEOF"

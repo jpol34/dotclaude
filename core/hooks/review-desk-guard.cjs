@@ -455,13 +455,13 @@ function checkCommand(command, isTyped) {
   for (let at = 0; at < (isTyped && !isLauncher ? 1 : words.length); at++) {
     const inner = nameOf(words[at]);
     if (!INNER.has(inner)) continue;
-    // Further on these words are ordinary arguments.
-    if (at > 0 && EVALUATORS.has(inner)) continue;
     const innerWords = words.slice(at + 1);
     const getsStdin = at === 0 || isLauncher;
     if (INTERPRETERS.has(inner)) {
       const script = argumentAt(innerWords, interpreterValues);
-      const option = innerWords.findIndex((word) => /^(?:-(?![WX])\w*[ce]|--eval|-p|--print|eval)$/.test(word));
+      // Python's -W and -X take the rest of the word as their value.
+      const isPython = inner.startsWith('py');
+      const option = innerWords.findIndex((word) => /^(?:-\w*[ce]|--eval|-p|--print|eval)$/.test(word) && !(isPython && /^-[WX]/.test(word)));
       const module = innerWords.findIndex((word) => /^-m/.test(word));
       const dash = innerWords.indexOf('-');
       const isScript = script >= 0 && !(dash >= 0 && dash < script);
@@ -481,7 +481,8 @@ function checkCommand(command, isTyped) {
     if (getsStdin && inner !== 'eval' && (!code?.code || code.code === '-' || isRemote)) {
       for (const text of onStdin) { const found = checkShell(text, !POSIX_SHELLS.has(inner) && !isRemote, isTyped); if (found) return found; }
     }
-    if (!code) continue;
+    // After the first word an evaluator can be an ordinary argument, so the checks below still count.
+    if (!code || (at > 0 && EVALUATORS.has(inner))) continue;
     if (isRemote) break;
     // The words of the code are not arguments of the shell.
     return null;
