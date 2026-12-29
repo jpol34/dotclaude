@@ -24,13 +24,13 @@
   },
   "jordanbot": {
     "type": "stdio",
-    "command": "node",
+    "command": "ssh",
     "args": [
-      "C:/Users/jorda/projects/jordanbot/mcp-server/dist/mcp-server/index.js"
-    ],
-    "env": {
-      "DATABASE_URL": "{{strongbox:mcp.jordanbot.database-url}}"
-    }
+      "-o",
+      "BatchMode=yes",
+      "lapis",
+      "bash -lc 'cd ~/projects/jordanbot && exec node deploy/lapis/run.mjs mcp-server/dist/mcp-server/index.js'"
+    ]
   },
   "cloudflare": {
     "type": "http",
