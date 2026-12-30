@@ -51,10 +51,10 @@ Exit codes:
 
 ## sync
 
-1. `git fetch` in the repo.
+1. Record the current `git rev-parse main`, then `git fetch` in the repo.
 2. Run `plan -Json`. For each `local-edit` item, show Jordan the change in plain words and propose where it belongs: the shared core, this profile, or this computer only. On OK, port it into the matching repo file (or the local file for computer-only).
 3. Stage the repo changes, including edits made through skill links. Draft a commit message, run `scrub -Staged -Message <draft>`, and fix every finding before committing. Summarise the commit in plain words and commit on OK.
-4. `git pull --no-rebase`. If a file conflicts, explain both versions plainly (what each one says and what each would change) and let Jordan pick.
+4. Before pulling, run `git merge-base --is-ancestor <main from step 1> origin/main`. If that fails, origin's history was rewritten (rebased or force-pushed) since this clone last synced — stop here, do not pull, and run the `resync-after-rewrite` skill first; a `git pull --no-rebase` against a rewritten history can silently merge the old commits back in, and a later push would put them back on GitHub. Once that skill reports the clone current, resume at this step. Otherwise `git pull --no-rebase`. If a file conflicts, explain both versions plainly (what each one says and what each would change) and let Jordan pick.
 5. Run `scrub`, then `git push` (on the work profile, on OK and never with `--force`). The pre-push hook repeats the scrub.
 6. Run `plan` and explain it: what will be added, changed or removed, which items wait on a missing secret, and each conflict. On OK, run `apply`, with `-Resolve` for any conflict Jordan decided. Choosing the repo version replaces the file on this computer (a backup is kept); choosing the local version keeps this computer's file and Claude ports it into the repo so the next plan agrees.
 7. Report which items now fit this Claude Code version and which no longer fit, with the minimum version each needs. Tell Jordan that settings and MCP changes need a Claude Code restart.
