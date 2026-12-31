@@ -24,7 +24,7 @@ and stops if a later run says otherwise. The sessions can't write files or run c
 
 | Option | Meaning |
 |---|---|
-| `--arm` | `installed` tests what is live. `reminder` and `skill` test the copy beside the script, with and without the reminder, and only while ponder is not installed |
+| `--arm` | `installed` tests what is live. `reminder` and `skill` test the version beside the script, with and without the reminder. Where ponder is installed, they use the installed one and start only if it is the same version |
 | `--split` | `tune`, `held` or `all`. `all` if left out |
 | `--runs` | Runs per case, 3 if left out and at least 2 |
 | `--only` | Case ids, separated by commas |

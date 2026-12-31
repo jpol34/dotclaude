@@ -407,16 +407,10 @@ Describe 'trigger test: options and results' {
         @(Get-Seen $lab).Count | Should -Be 0
     }
 
-    It 'refuses the two copied arms once ponder is installed, and tests what is live' {
+    It 'the installed arm tests what is live' {
         $lab = New-Lab
         Install-Ponder $lab
         Set-Cases $lab @((New-Case 'one'), (New-Case 'two' 'direct' 'tune' @($Answer)))
-        foreach ($arm in 'reminder', 'skill') {
-            Invoke-Trigger $lab @('--arm', $arm)
-            $lab.Code | Should -Be 2
-            $lab.Err | Should -Match 'installed'
-        }
-        @(Get-Seen $lab).Count | Should -Be 0
         $lab.Env = @{ PONDER_REMIND = '0' }
         Invoke-Trigger $lab @('--arm', 'installed', '--runs', '2')
         $lab.Err | Should -BeNullOrEmpty
@@ -426,6 +420,55 @@ Describe 'trigger test: options and results' {
             $run.settings.hooks.PSObject.Properties.Name | Should -Be 'PreToolUse'
             $run.env.PSObject.Properties.Name | Should -Not -Contain 'PONDER_REMIND'
         }
+    }
+
+    It 'the <Arm> arm uses <Parts>' -ForEach @(
+        @{ Arm = 'reminder'; Remind = '1'; Install = $true; Parts = 'an installed ponder of the same version' }
+        @{ Arm = 'skill'; Remind = '0'; Install = $true; Parts = 'an installed ponder of the same version' }
+        @{ Arm = 'reminder'; Remind = '1'; Install = $false; Parts = 'its own copy when nothing is installed' }
+        @{ Arm = 'skill'; Remind = '0'; Install = $false; Parts = 'its own copy when nothing is installed' }
+    ) {
+        $lab = New-Lab
+        if ($Install) { Install-Ponder $lab }
+        # The hook is told the opposite of the arm in 'swapped', so its row shows the wrong reminder.
+        $swapped = @{ steps = @(@{ say = 'hi' }); hookEnv = @{ PONDER_REMIND = [string](1 - [int]$Remind) } }
+        Set-Cases $lab @(
+            (New-Case 'one'), (New-Case 'two' 'direct' 'tune' @($Answer)), (New-Case 'swapped' 'direct' 'tune' @($swapped))
+            (New-Case 'silent' 'direct' 'tune' @(@{ steps = @(@{ say = 'hi' }); hooks = $false }))
+        )
+        Invoke-Trigger $lab @('--arm', $Arm, '--runs', '2')
+        $result = Get-Result $lab
+        $result.arm | Should -Be $Arm
+        $result.cases.fired | Should -Be @($true, $false, $null, $null)
+        (Get-Case $result 'swapped').runs + (Get-Case $result 'silent').runs | Should -Be @('error', 'error', 'error', 'error')
+        $hooks = $Install ? @('PreToolUse') : @('PostToolUse', 'PreToolUse', 'Stop', 'UserPromptSubmit')
+        foreach ($run in Get-Seen $lab 'case') {
+            @($run.skillCopy) | Should -Be ($Install ? @() : @('ponder'))
+            @($run.settings.hooks.PSObject.Properties.Name | Sort-Object) | Should -Be $hooks
+            $run.env.PONDER_REMIND | Should -Be $Remind
+        }
+    }
+
+    It 'the <Arm> arm refuses <Name>' -ForEach @(
+        foreach ($arm in 'reminder', 'skill') {
+            @{ Arm = $arm; Name = 'an installed skill of another version'; Edit = 'skills/ponder/SKILL.md'; Remove = $null }
+            @{ Arm = $arm; Name = 'an installed hook of another version'; Edit = 'hooks/ponder.cjs'; Remove = $null }
+            @{ Arm = $arm; Name = 'an installed skill without its hook'; Edit = $null; Remove = 'hooks/ponder.cjs' }
+            @{ Arm = $arm; Name = 'an installed hook without its skill'; Edit = $null; Remove = 'skills/ponder/SKILL.md' }
+        }
+    ) {
+        $lab = New-Lab
+        Install-Ponder $lab
+        Set-Cases $lab @(New-Case 'one')
+        $claude = Join-Path $lab.Home '.claude'
+        if ($Edit) { Add-Content -LiteralPath (Join-Path $claude $Edit) -Value "`n// changed" }
+        if ($Remove) { Remove-Item -LiteralPath (Join-Path $claude $Remove) }
+        Invoke-Trigger $lab @('--arm', $Arm)
+        $lab.Code | Should -Be 2
+        @(Get-Seen $lab).Count | Should -Be 0
+        $version = { param($dir) & node -e 'process.stdout.write(require(process.argv[1]).ponderVersion(process.argv[2]))' (Join-Path $PonderHome 'hooks' 'ponder.cjs') $dir }
+        $lab.Err | Should -Match (& $version $PonderHome)
+        $lab.Err | Should -Match ($Edit ? (& $version $claude) : 'only part of ponder is installed')
     }
 
     # 20 of each: 3 misses and 2 false fires pass, one more of either fails.

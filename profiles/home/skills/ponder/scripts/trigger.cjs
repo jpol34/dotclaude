@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  Refusal, ResultFile, Runner, answerOf, closeFolder, copySkill, installedParts, listsPonder, loadPonder, loadSet, logRows, openFolder,
+  CONFIG, Refusal, ResultFile, Runner, answerOf, closeFolder, copySkill, installedParts, listsPonder, loadPonder, loadSet, logRows, openFolder,
   parallelRuns, pickIds, pool, readJson, readOptions, setupProblem, start, wholeNumber, withRetry, writeSettings,
 } = require('./session.cjs');
 
@@ -64,12 +64,22 @@ function proofProblem(stream, folder, kase, setup) {
   return row.reminded === reminded ? null : `the reminder was ${row.reminded ? 'given' : 'missing'}`;
 }
 
+// Whether the sessions use the installed ponder. An installed skill wins over a copy in the session's folder, so the
+// `reminder` and `skill` arms can only test their own tree beside one of the same version.
+function usesInstalled(arm, parts, ponder, version) {
+  if (arm === 'installed') return true;
+  if (!parts.length) return false;
+  if (parts.length === 1) throw new Refusal(`only part of ponder is installed on this machine (${parts[0]}), so it has no version to match ${version}, the one the ${arm} arm tests.`);
+  const installed = ponder.ponderVersion(CONFIG);
+  if (installed !== version) throw new Refusal(`the ponder installed on this machine is version ${installed}, and would replace version ${version}, the one the ${arm} arm tests.`);
+  return true;
+}
+
 async function runOnce(runner, kase, setup) {
   const folder = openFolder();
   try {
-    const live = setup.arm === 'installed';
-    if (!live) copySkill(setup.ponder.tree, folder);
-    const args = ['--permission-mode', 'auto', '--settings', writeSettings(folder, { policy: 'trigger', hookTree: live ? null : setup.ponder.tree })];
+    if (!setup.live) copySkill(setup.ponder.tree, folder);
+    const args = ['--permission-mode', 'auto', '--settings', writeSettings(folder, { policy: 'trigger', hookTree: setup.live ? null : setup.ponder.tree })];
     if (kase.before) {
       const before = path.join(folder.root, 'before.txt');
       fs.writeFileSync(before, kase.before);
@@ -133,17 +143,17 @@ async function main() {
   const { arm, split } = options;
   const parts = installedParts();
   if (arm === 'installed' && parts.length < 2) throw new Refusal('ponder is not installed on this machine.');
-  if (arm !== 'installed' && parts.length) throw new Refusal(`ponder is installed on this machine (${parts.join(', ')}), and would replace the copy the ${arm} arm tests.`);
 
   const ponder = loadPonder(arm === 'installed');
   const dir = ponder.dataDir();
   const version = ponder.ponderVersion(ponder.tree);
+  const live = usesInstalled(arm, parts, ponder, version);
   const all = loadSet(dir, 'cases.json', checkCase);
   const cases = pickIds(all, options.only).filter((kase) => split === 'all' || kase.split === split);
   if (!cases.length) throw new Refusal('no case is left to run.');
 
   const prior = options.resume === undefined ? null : readPrior(options, version);
-  const setup = { arm, ponder, version, env: { PONDER_REMIND: REMIND[arm] }, runs: options.runs ?? prior?.runs ?? 3 };
+  const setup = { arm, live, ponder, version, env: { PONDER_REMIND: REMIND[arm] }, runs: options.runs ?? prior?.runs ?? 3 };
   const rows = cases.map(({ id, expect, split: part }) => {
     const done = prior?.cases.find((row) => row.id === id && row.fired !== null && row.expect === expect && row.split === part);
     return done ?? { id, expect, split: part, fired: null, runs: [] };
