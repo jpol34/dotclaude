@@ -31,8 +31,10 @@ mode and do not dispatch anyone.
 2. Give each one only: the plan's path, the decision record's path, what the user approved, where
    the relevant code or sources are, its lead area, and this file's path to follow. Never include
    your reasoning, your own findings, suspected weak spots, or another reviewer's output.
-3. Wait for all of them before changing the plan. Then check each finding against the code or
-   source yourself, and list any you reject with the evidence, following `receiving-code-review`.
+3. As each report lands, check its findings against the code or source yourself, and list any you
+   reject with the evidence, following `receiving-code-review`. Leave the plan unchanged until every
+   reviewer has reported: they all read one version, and two fixes for the same passage are settled
+   together.
 4. In `apply` mode, make the fixes. If a fix changes an interface, an invariant or an acceptance
    criterion, have one new reviewer who has not seen the earlier findings review the result.
    - **Hand the edits to an applier.** For a long plan, give one agent the verified findings list
