@@ -38,6 +38,28 @@ A case in `cases.json` has `id`, `text`, `before` (the assistant message before 
 The test passes with at most 15% misses and 10% false fires. The exit code is 0 for a complete result, passed or not,
 1 for an incomplete one and 2 when the test never started. An incomplete result says nothing about ponder: resume it.
 
+## The blind comparison
+
+`scripts/compare.cjs` does each request in `tasks.json` twice, once through `/ponder` and once without it. Judges that
+don't know which answer is which then pick the better one, in both orders, and list what each answer added beyond the
+request. The sessions can only search and read the web. Billing is checked as in the trigger test. Expect far more
+plan usage per run, because these are whole tasks.
+
+`node ~/.claude/skills/ponder/scripts/compare.cjs`
+
+| Option | Meaning |
+|---|---|
+| `--only` | Task ids, separated by commas |
+| `--parallel` | Sessions at a time, 3 if left out, fewer where memory is short |
+| `--timeout` | Seconds one session may take, 3600 if left out |
+
+A task in `tasks.json` has `id` and `text`, and can be answered in text from the web alone.
+
+It passes with ten tasks compared, at least seven won and at most one overreaching addition. A task counts as won only
+when both orders pick ponder. `overreach` counts additions that were not reported, not an obvious win, had no clear path
+or could not be removed. A task whose sessions failed twice is an `error` and leaves the result incomplete. Exit codes
+are those of the trigger test. There is no resume: run the comparison again.
+
 ## Switching to `/ponder` only
 
 In this state ponder runs when the user types `/ponder` and never by itself. It is the outcome when the tests fail.
