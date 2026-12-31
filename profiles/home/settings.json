@@ -48,6 +48,89 @@
     ],
     "defaultMode": "auto"
   },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/context-compact-check.cjs\"",
+            "shell": "bash"
+          },
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/stop-guard.cjs\"",
+            "shell": "bash"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/ponder.cjs\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/mcp-browser-reaper.ps1\"",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/ponder.cjs\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if p=$(LC_ALL=C grep -aiE '\"file_path\" *: *\"[^\"]*[\\\\/]plans[\\\\/][^\"]*\\.md\"'); then printf '%s' \"$p\" | pwsh -NoProfile -ExecutionPolicy Bypass -File \"$HOME/.claude/hooks/claim-check.ps1\"; fi",
+            "shell": "bash"
+          }
+        ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/ponder.cjs\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/ponder.cjs\"",
+            "shell": "bash"
+          }
+        ]
+      }
+    ]
+  },
   "remoteControlAtStartup": true,
   "agentPushNotifEnabled": true,
   "autoMode": {
