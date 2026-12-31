@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Hook for the ponder skill. It reminds Claude of the skill when the user types a message, and logs what ran.
+// Hook for the ponder skill. It reminds Claude of the skill when the user types a message, logs what ran, and says
+// when the monthly test is due.
 // Every failure is silent with exit 0, so it never blocks a message, a tool or the end of a turn.
 const fs = require('fs');
 const os = require('os');
@@ -23,6 +24,11 @@ const REPLIES = new Set([
   'do it', 'done', 'correct', 'right', 'thanks', 'thank you', 'great', 'good', 'perfect', 'got it', 'never mind',
   'stop', 'pause', 'halt', 'wait',
 ]);
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+const TEST_EVERY = 30 * DAY;
+const CLAIM_LASTS = 6 * HOUR;
 
 const isText = (value) => typeof value === 'string';
 
@@ -108,6 +114,48 @@ function onStop(event) {
   for (const text of stretches) log('stretch', event.session_id, run, { text });
 }
 
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+function newestFullResult() {
+  const dir = path.join(dataDir(), 'results');
+  let newest = null;
+  for (const name of fs.readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    const result = readJson(path.join(dir, name));
+    if (!result || result.kind !== 'trigger' || result.complete !== true || result.scope !== 'full') continue;
+    const at = Date.parse(result.at);
+    if (!Number.isNaN(at) && (newest === null || at > newest)) newest = at;
+  }
+  return newest;
+}
+
+function dueNotice(lastTest, now, session) {
+  const dir = dataDir();
+  const claim = path.join(dir, 'due-claimed.json');
+  const quiet = { at: new Date(now).toISOString(), session, until: new Date(now + TEST_EVERY).toISOString() };
+  return `The monthly ponder test is due. This session has claimed it. Do it alongside the user's work, without asking:
+1. Run in the background: node ~/.claude/skills/ponder/scripts/trigger.cjs --arm installed --split all
+2. When it completes, report the result to the user in one line, against the result file named in ${path.join(dir, 'baseline.json')}, with the number of rows holding "agent":true in ${path.join(dir, 'log.jsonl')} since the last test (${new Date(lastTest).toISOString()}).
+3. If the misses or the false fires are more than 2 cases worse than that baseline, or either crossed its pass mark (15% misses, 10% false fires), also run: node ~/.claude/skills/ponder/scripts/compare.cjs
+4. If the trigger test fails, run it once more. A second fail, or a failed comparison, means switching ponder to typed use only, by the steps in ~/.claude/skills/ponder/reference.md, and telling the user.
+A test that refuses to start or stays incomplete is not a fail: say why. If it refused because paid credits could be used, write this to ${claim}, which keeps this notice quiet for 30 days: ${JSON.stringify(quiet)}
+After any other refusal, leave that file alone, and a later session tries again.`;
+}
+
+function onStart(event) {
+  if (event.source !== 'startup' || event.agent_id || !isText(event.session_id)) return;
+  const now = Date.now();
+  const lastTest = newestFullResult();
+  if (lastTest === null || now - lastTest <= TEST_EVERY) return;
+  const file = path.join(dataDir(), 'due-claimed.json');
+  const claim = readJson(file);
+  if (claim && (now - Date.parse(claim.at) < CLAIM_LASTS || Date.parse(claim.until) > now)) return;
+  fs.writeFileSync(file, JSON.stringify({ at: new Date(now).toISOString(), session: event.session_id }) + '\n');
+  addContext('SessionStart', dueNotice(lastTest, now, event.session_id));
+}
+
 function handle(event, env) {
   const headless = String(env.CLAUDE_CODE_ENTRYPOINT || '').startsWith('sdk-');
   if (headless && env.PONDER_TEST !== '1') return;
@@ -115,6 +163,7 @@ function handle(event, env) {
     case 'UserPromptSubmit': onMessage(event, env); break;
     case 'PostToolUse': onSkill(event); break;
     case 'Stop': onStop(event); break;
+    case 'SessionStart': if (!headless) onStart(event); break;
   }
 }
 

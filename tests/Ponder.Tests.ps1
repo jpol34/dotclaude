@@ -256,6 +256,136 @@ Describe 'ponder hook: stretches' {
     }
 }
 
+Describe 'ponder hook: the monthly test' {
+    BeforeAll {
+        function Get-Stamp([double]$DaysAgo) { [DateTime]::UtcNow.AddDays(-$DaysAgo).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") }
+
+        function Write-Data([string]$Dir, [string]$Name, [string]$Text) {
+            $file = Join-Path $Dir $Name
+            New-Item -ItemType Directory -Force -Path (Split-Path $file) | Out-Null
+            [IO.File]::WriteAllText($file, $Text)
+        }
+
+        function Write-Result([string]$Dir, [double]$DaysAgo, [hashtable]$Change = @{}) {
+            $result = @{ at = (Get-Stamp $DaysAgo); kind = 'trigger'; version = 'abcd1234'; arm = 'installed'; split = 'all'; scope = 'full'; complete = $true; pass = $true }
+            foreach ($k in $Change.Keys) { $result[$k] = $Change[$k] }
+            Write-Data $Dir "results/$([guid]::NewGuid()).json" ($result | ConvertTo-Json)
+        }
+
+        function Write-Claim([string]$Dir, [double]$HoursAgo, [hashtable]$Change = @{}) {
+            Write-Data $Dir 'due-claimed.json' (@{ at = (Get-Stamp ($HoursAgo / 24)); session = 'other' } + $Change | ConvertTo-Json)
+        }
+
+        function Start-Session([string]$Dir, [string]$Session = 's1', [string]$Source = 'startup', [hashtable]$Env = @{}) {
+            Send-Event $Dir @{ hook_event_name = 'SessionStart'; session_id = $Session; source = $Source } $Env
+        }
+    }
+
+    BeforeEach { $script:Dir = New-PonderDir }
+
+    It 'is silent with no result, and claims nothing' {
+        (Start-Session $Dir).Out | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $Dir | Should -BeFalse
+    }
+
+    It 'is silent with a result 29 days old, and claims nothing' {
+        Write-Result $Dir 29
+        Write-Result $Dir 60
+        (Start-Session $Dir).Out | Should -BeNullOrEmpty
+        Test-Path (Join-Path $Dir 'due-claimed.json') | Should -BeFalse
+    }
+
+    It 'says what to do when the result is 31 days old' {
+        Write-Result $Dir 31
+        $o = ((Start-Session $Dir).Out | ConvertFrom-Json).hookSpecificOutput
+        $o.hookEventName | Should -Be 'SessionStart'
+        foreach ($part in 'monthly ponder test is due', 'node ~/.claude/skills/ponder/scripts/trigger.cjs --arm installed --split all',
+            'baseline.json', '"agent":true', 'more than 2 cases worse', 'node ~/.claude/skills/ponder/scripts/compare.cjs',
+            'once more', 'reference.md', 'not a fail', 'due-claimed.json') {
+            $o.additionalContext | Should -BeLike "*$part*"
+        }
+        $claim = Get-Content -Raw (Join-Path $Dir 'due-claimed.json') | ConvertFrom-Json -AsHashtable -DateKind String
+        $claim.session | Should -Be 's1'
+        [DateTimeOffset]::Parse($claim.at) | Should -BeGreaterThan ([DateTimeOffset]::UtcNow.AddMinutes(-5))
+        $claim.Contains('until') | Should -BeFalse
+    }
+
+    It 'the claim it gives for a credits refusal keeps later sessions quiet for 30 days' {
+        Write-Result $Dir 31
+        $text = ((Start-Session $Dir).Out | ConvertFrom-Json).hookSpecificOutput.additionalContext
+        $claim = [regex]::Match($text, '\{"at":[^}]+\}').Value
+        $until = [DateTimeOffset]::Parse(($claim | ConvertFrom-Json -AsHashtable -DateKind String).until)
+        ($until - [DateTimeOffset]::UtcNow).TotalDays | Should -BeGreaterThan 29.9
+        ($until - [DateTimeOffset]::UtcNow).TotalDays | Should -BeLessThan 30.1
+        Write-Data $Dir 'due-claimed.json' ($claim -replace '"at":"[^"]+"', "`"at`":`"$(Get-Stamp 2)`"")
+        (Start-Session $Dir 's2').Out | Should -BeNullOrEmpty
+    }
+
+    It 'gives exactly one notice for two starts in a row' {
+        Write-Result $Dir 31
+        $given = @('s1', 's2' | Where-Object { (Start-Session $Dir $_).Out })
+        $given | Should -Be @('s1')
+    }
+
+    It 'with <Name>: notice <Notice>' -ForEach @(
+        @{ Name = 'a claim 5 hours old'; Hours = 5; Change = @{}; Notice = $false }
+        @{ Name = 'a claim 7 hours old'; Hours = 7; Change = @{}; Notice = $true }
+        @{ Name = 'an old claim with until still ahead'; Hours = 200; Change = @{ until = '2999-01-01T00:00:00.000Z' }; Notice = $false }
+        @{ Name = 'an old claim with until behind'; Hours = 800; Change = @{ until = '2020-01-01T00:00:00.000Z' }; Notice = $true }
+    ) {
+        Write-Result $Dir 31
+        Write-Claim $Dir $Hours $Change
+        [bool](Start-Session $Dir).Out | Should -Be $Notice
+        $owner = $Notice ? 's1' : 'other'
+        (Get-Content -Raw (Join-Path $Dir 'due-claimed.json') | ConvertFrom-Json).session | Should -Be $owner
+    }
+
+    It 'replaces a claim it cannot read' {
+        Write-Result $Dir 31
+        Write-Data $Dir 'due-claimed.json' '{broken'
+        (Start-Session $Dir).Out | Should -Match 'due'
+        (Get-Content -Raw (Join-Path $Dir 'due-claimed.json') | ConvertFrom-Json).session | Should -Be 's1'
+    }
+
+    It 'passes over an unreadable newest result: next newest <Days> days old, notice <Notice>' -ForEach @(
+        @{ Days = 31; Notice = $true }
+        @{ Days = 3; Notice = $false }
+    ) {
+        Write-Result $Dir $Days
+        Write-Data $Dir 'results/zz-newest.json' '{"kind":"trigger","complete":tr'
+        Write-Data $Dir 'results/zz-null.json' 'null'
+        Write-Data $Dir 'results/zz-undated.json' '{"kind":"trigger","scope":"full","complete":true}'
+        [bool](Start-Session $Dir).Out | Should -Be $Notice
+    }
+
+    It 'a new result that is <Name> does not count' -ForEach @(
+        @{ Name = 'incomplete'; Change = @{ complete = $false } }
+        @{ Name = 'partial'; Change = @{ scope = 'partial' } }
+        @{ Name = 'a comparison'; Change = @{ kind = 'compare' } }
+    ) {
+        Write-Result $Dir 31
+        Write-Result $Dir 1 $Change
+        (Start-Session $Dir).Out | Should -Match 'due'
+    }
+
+    It 'is silent on <Name>' -ForEach @(
+        @{ Name = 'a resume'; Source = 'resume'; Vars = @{} }
+        @{ Name = 'a compaction'; Source = 'compact'; Vars = @{} }
+        @{ Name = 'a headless start'; Source = 'startup'; Vars = @{ CLAUDE_CODE_ENTRYPOINT = 'sdk-cli' } }
+        @{ Name = 'a headless test start'; Source = 'startup'; Vars = @{ CLAUDE_CODE_ENTRYPOINT = 'sdk-cli'; PONDER_TEST = '1' } }
+    ) {
+        Write-Result $Dir 31
+        (Start-Session $Dir -Source $Source -Env $Vars).Out | Should -BeNullOrEmpty
+        Test-Path (Join-Path $Dir 'due-claimed.json') | Should -BeFalse
+    }
+
+    It 'is silent when the claim cannot be written' {
+        Write-Result $Dir 31
+        New-Item -ItemType Directory -Path (Join-Path $Dir 'due-claimed.json') | Out-Null
+        (Start-Session $Dir).Out | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'ponder hook: faults' {
     BeforeEach { $script:Dir = New-PonderDir }
 
