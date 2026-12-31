@@ -254,10 +254,10 @@ Describe 'dotclaude end to end in a temp ClaudeHome' {
             Sort-Object { $_.FullName.Length } -Descending | ForEach-Object { $_.Delete() }
     }
 
-    It 'seeds the 11 MCP servers and the repo desires 27 core + 2 home skills' {
+    It 'seeds the 11 MCP servers and the repo desires 27 core + 3 home skills' {
         $script:ServerNames.Count | Should -Be 11
         @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'core' 'skills') -Directory).Count | Should -Be 27
-        @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'profiles' 'home' 'skills') -Directory).Count | Should -Be 2
+        @(Get-ChildItem -LiteralPath (Join-Path $script:RepoRoot 'profiles' 'home' 'skills') -Directory).Count | Should -Be 3
     }
 
     It 'init -Profile home -SkipHook writes config.json only' {
@@ -309,7 +309,7 @@ Describe 'dotclaude end to end in a temp ClaudeHome' {
 
     It 'links every desired skill into the repo and leaves synced and the unmanaged skill alone' {
         $skillsDir = Join-Path $script:HomeDir 'skills'
-        $script:DesiredSkills.Count | Should -Be 29
+        $script:DesiredSkills.Count | Should -Be 30
         foreach ($name in $script:DesiredSkills.Keys) {
             $item = Get-Item -LiteralPath (Join-Path $skillsDir $name) -Force
             $item.LinkType | Should -Be 'Junction' -Because $name
