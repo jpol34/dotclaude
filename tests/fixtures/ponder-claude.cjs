@@ -1,8 +1,8 @@
 // Stands in for claude.exe in the ponder tests. It reads the same options, runs the hooks in the settings file, prints
 // a stream shaped like Claude Code 2.1.358's and records what it was given in FAKE_DIR.
 // FAKE_DIR/plan.json is a list of { kind, match, attempts }: the first rule that fits decides, and its last attempt repeats.
-// An attempt: { steps, skills, plugins, tools, model, hooks: false, hookEnv, typed: true, late: true, event, result, exit, child: true }.
-// A step: { call, input, error } | { say } | { sleep } | { raw } | { event }. `event` replaces fields of the usual
+// An attempt: { steps, skills, plugins, tools, model, hooks: false, hookEnv, typed: true, late: true, event, result, exit, child: true | 'holds' }.
+// A step: { call, input, error } | { say } | { sleep } | { raw } | { event } | { swarm: ms }, which starts helpers all that time. `event` replaces fields of the usual
 // billing report, null removes one, and false gives no report at all.
 const fs = require('fs');
 const path = require('path');
@@ -40,6 +40,7 @@ const attempts = at < 0 ? [{}] : plan[at].attempts;
 const attempt = attempts[Math.min(take(`rule${at}`), attempts.length - 1)];
 const steps = attempt.steps || [{ say: 'OK' }];
 
+const started = Date.now();
 const beforeFile = option('--append-system-prompt-file');
 const seen = {
   kind, args, settings, cwd: process.cwd(), pid: process.pid, input: input.toString('base64'),
@@ -48,9 +49,13 @@ const seen = {
   files: list(process.cwd()),
   env: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(PONDER|CLAUDE)/.test(name))),
 };
-const record = () => fs.writeFileSync(path.join(dir, `seen-${String(process.pid)}.json`), JSON.stringify(seen));
+const record = () => fs.writeFileSync(path.join(dir, `seen-${process.pid}-${started}.json`), JSON.stringify(seen));
 // On Windows Node ends its own children with it, unless they are detached.
-if (attempt.child) seen.child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: 'ignore', detached: process.platform === 'win32' }).pid;
+// The lab's folder on its command line is how the tests know a helper again. One that 'holds' keeps the output open.
+function helper(stdio) {
+  return spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)', dir], { stdio, detached: process.platform === 'win32' }).pid;
+}
+if (attempt.child) seen.child = helper(attempt.child === 'holds' ? ['ignore', 'inherit', 'ignore'] : 'ignore');
 record();
 
 const session = `s-${process.pid}`;
@@ -105,6 +110,7 @@ let said = '';
 let calls = 0;
 for (const step of steps) {
   if (step.sleep) wait(step.sleep);
+  else if (step.swarm) for (const until = Date.now() + step.swarm; Date.now() < until; wait(20)) helper('ignore');
   else if (step.raw) fs.writeSync(1, `${step.raw}\n`);
   else if (step.message) print(step.message);
   else if (step.event) bill(step.event);

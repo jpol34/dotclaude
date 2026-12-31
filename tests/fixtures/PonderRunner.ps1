@@ -13,6 +13,8 @@ function New-Lab {
     foreach ($dir in (Join-Path $lab.Home '.claude' 'dotclaude-local'), $lab.Data, $lab.Fake, $lab.Temp) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     Set-UserSettings $lab @{ enabledPlugins = @{ 'frontend-design@official' = $true; 'agents-observe@agents-observe' = $true; 'workshop@workshop' = $true } }
     Set-Content -LiteralPath (Join-Path $lab.Home '.claude' 'dotclaude-local' 'CLAUDE.md') -Value '- `RAM_GB: 16`: invented.'
+    # Its own copy, so that each session's command line names the lab.
+    Copy-Item (Join-Path $PSScriptRoot 'ponder-claude.cjs') $lab.Fake
     Set-Plan $lab @()
     $lab
 }
@@ -38,7 +40,7 @@ function Install-Ponder($Lab) {
 function Start-Runner($Lab, [string]$Script, [string[]]$Arguments) {
     $vars = @{
         USERPROFILE = $Lab.Home; HOME = $Lab.Home; TEMP = $Lab.Temp; TMP = $Lab.Temp; TMPDIR = $Lab.Temp
-        PONDER_DIR = $Lab.Data; PONDER_REMIND = $null; PONDER_TEST = $null; PONDER_CLAUDE = Join-Path $PSScriptRoot 'ponder-claude.cjs'
+        PONDER_DIR = $Lab.Data; PONDER_REMIND = $null; PONDER_TEST = $null; PONDER_CLAUDE = Join-Path $Lab.Fake 'ponder-claude.cjs'
         FAKE_DIR = $Lab.Fake; CLAUDE_CONFIG_DIR = $null
     }
     foreach ($name in 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY') { $vars[$name] = $null }
@@ -88,7 +90,15 @@ function Get-Seen($Lab, [string]$Kind) {
         Where-Object { -not $Kind -or $_.kind -eq $Kind }
 }
 function ConvertFrom-Bytes([string]$Base64) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Base64)) }
-function Test-Running([int]$Id) { $null -ne (Get-Process -Id $Id -ErrorAction SilentlyContinue) }
+
+# Processes that belong to a lab, known by the lab's folder on their command line. A bare id proves nothing: Windows soon
+# gives it to another program.
+function Get-Left($Lab) {
+    $name = Split-Path (Split-Path $Lab.Home) -Leaf
+    $all = if ($IsWindows) { Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, CommandLine }
+    else { & ps -eww -o 'pid=,args=' | ForEach-Object { $id, $line = $_.Trim() -split ' ', 2; [pscustomobject]@{ ProcessId = $id; CommandLine = $line } } }
+    @($all | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($name) } | ForEach-Object { "$($_.ProcessId): $($_.CommandLine)" })
+}
 
 # A stand-in that was ended early never gets to its last line, however short its wait was.
 function Get-Unended($Lab) { @(Get-Seen $Lab | Where-Object { $_.PSObject.Properties['child'] -and $_.PSObject.Properties['finished'] }) }
@@ -96,8 +106,5 @@ function Get-Unended($Lab) { @(Get-Seen $Lab | Where-Object { $_.PSObject.Proper
 function Assert-NothingLeft($Lab) {
     Get-Unended $Lab | Should -BeNullOrEmpty
     @(Get-ChildItem -Path $Lab.Temp -Filter 'session-*').Count | Should -Be 0
-    foreach ($seen in Get-Seen $Lab) {
-        Test-Running $seen.pid | Should -BeFalse
-        if ($seen.PSObject.Properties['child']) { Test-Running $seen.child | Should -BeFalse }
-    }
+    Get-Left $Lab | Should -BeNullOrEmpty
 }

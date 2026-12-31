@@ -140,6 +140,35 @@ Describe 'trigger test: what counts as fired' {
     }
 }
 
+Describe 'trigger test: what a session leaves behind' {
+    It 'the check names a process of the lab, and is not fooled by an id another program has' {
+        $lab = New-Lab
+        Write-JsonFile (Join-Path $lab.Fake 'seen-1.json') @{ kind = 'case'; pid = $PID; child = $PID }
+        Assert-NothingLeft $lab
+        $left = Start-Process node -ArgumentList '-e', '"setTimeout(() => {}, 20000)"', "`"$($lab.Fake)`"" -PassThru
+        try { { Assert-NothingLeft $lab } | Should -Throw "*$($left.Id): *" } finally { $left.Kill(); $left.WaitForExit() }
+        Assert-NothingLeft $lab
+    }
+
+    It 'ends helpers that a session starts while it is being ended' {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'busy' 'ponder' 'tune' @(@{ steps = @($Ponder, @{ swarm = 15000 }) }))
+        Invoke-Trigger $lab @('--arm', 'reminder')
+        $lab.Err | Should -BeNullOrEmpty
+        (Get-Result $lab).cases.fired | Should -BeTrue
+        Assert-NothingLeft $lab
+    }
+
+    It 'ends a helper that holds the output open after its session is gone' {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'held' 'direct' 'tune' @(@{ steps = @(@{ say = 'Here is the answer.' }); child = 'holds' }))
+        Invoke-Trigger $lab @('--arm', 'reminder', '--runs', '2')
+        $lab.Err | Should -BeNullOrEmpty
+        (Get-Result $lab).cases.runs | Should -Be @('not-fired', 'not-fired')
+        Get-Left $lab | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'trigger test: the session it starts' {
     It 'delivers the message and the text before it byte for byte' {
         $lab = New-Lab
