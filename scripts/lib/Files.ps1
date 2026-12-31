@@ -51,6 +51,17 @@ function Assert-FilesSkillsDir {
     }
 }
 
+# profile.json, if the profile has one: core items it leaves out, and agents, commands or hooks it takes from another profile.
+function Read-FilesProfile {
+    param([string]$Repo, [string]$Profile)
+    $path = Join-Path $Repo 'profiles' $Profile 'profile.json'
+    $config = @{}
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        $config = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+    }
+    @{ LeaveOut = @($config['leaveOut'] | Where-Object { $_ }); Borrow = @($config['borrow'] | Where-Object { $_ }) }
+}
+
 function Get-FilesDesired {
     param([string]$Repo, [string]$Profile)
     $roots = @('core', "profiles/$Profile")
@@ -79,6 +90,21 @@ function Get-FilesDesired {
                 }
             }
         }
+    }
+
+    # A name that matches nothing stops the plan, so a renamed core item can't come back unnoticed.
+    $config = Read-FilesProfile -Repo $Repo -Profile $Profile
+    foreach ($rel in $config.LeaveOut) {
+        $map, $key = if ($rel -like 'skills/*') { $skills, $rel.Substring(7) } else { $copies, $rel }
+        if (-not $map.ContainsKey($key)) { throw "profiles/$Profile/profile.json leaves out '$rel', which is not in the repo" }
+        $map.Remove($key)
+    }
+    foreach ($source in $config.Borrow) {
+        $full = Join-Path $Repo $source
+        $dir, $name = ($source -split '/')[-2, -1]
+        $spec = $script:FilesCopyKinds | Where-Object { $_.Dir -eq $dir }
+        if (-not $spec -or -not [IO.File]::Exists($full)) { throw "profiles/$Profile/profile.json borrows '$source', which is not an agent, command or hook in the repo" }
+        $copies["$dir/$name"] = @{ Kind = $spec.Kind; Id = $name; Rel = "$dir/$name"; Source = $source; Full = $full }
     }
     @{ Skills = $skills; Copies = $copies }
 }

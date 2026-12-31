@@ -210,7 +210,7 @@ function Invoke-Scrub {
     param(
         [Parameter(Mandatory)][string]$Repo,
         [Parameter(Mandatory)][string]$LocalDir,
-        [Parameter(Mandatory)][ValidateSet('home', 'work')][string]$Profile,
+        [Parameter(Mandatory)][ValidateSet('home', 'work', 'lapis')][string]$Profile,
         [string]$Range,
         [switch]$Staged,
         [AllowEmptyString()][string]$Message,
@@ -225,7 +225,7 @@ function Invoke-Scrub {
     foreach ($bad in $house | Where-Object { -not $_.Regex }) {
         $findings.Add(@{ File = $HouseList; Line = $bad.Line; Rule = $bad.Name })
     }
-    if ($Profile -eq 'home' -and $house.Count -eq 0) {
+    if ($Profile -in 'home', 'lapis' -and $house.Count -eq 0) {
         $findings.Add(@{ File = $HouseList; Line = 0; Rule = 'house-list-missing' })
     }
     $rules = @(Get-ScrubRules) + $employer + @($house | Where-Object Regex)

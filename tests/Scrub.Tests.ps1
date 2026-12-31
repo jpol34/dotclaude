@@ -461,7 +461,7 @@ Describe 'Invoke-Scrub house list quotes' {
         (Invoke-Scrub -Repo $repo -LocalDir (New-HouseLocalDir -Words @($Quote)) -Profile home).Ok | Should -BeTrue
     }
 
-    It 'refuses on home, and not on work, when the list is <Case>' -ForEach @(
+    It 'refuses on home and lapis, and not on work, when the list is <Case>' -ForEach @(
         @{ Case = 'missing'; Text = $null }
         @{ Case = 'without source lines'; Text = "# Rules`n`n- [made-up-rule] (jordan) A made-up rule.`n" }
     ) {
@@ -471,7 +471,7 @@ Describe 'Invoke-Scrub house list quotes' {
         [IO.File]::WriteAllText((Join-Path $local 'scrub.txt'), 'Initech' + 'Labs')
         $list = Join-Path (Split-Path -Parent $local) 'rules' 'house' 'rules.md'
         if ($null -eq $Text) { Remove-Item -LiteralPath $list } else { [IO.File]::WriteAllText($list, $Text) }
-        @((Invoke-Scrub -Repo $repo -LocalDir $local -Profile home).Findings).Rule | Should -Be @('house-list-missing')
+        foreach ($p in 'home', 'lapis') { @((Invoke-Scrub -Repo $repo -LocalDir $local -Profile $p).Findings).Rule | Should -Be @('house-list-missing') }
         (Invoke-Scrub -Repo $repo -LocalDir $local -Profile work).Ok | Should -BeTrue
     }
 

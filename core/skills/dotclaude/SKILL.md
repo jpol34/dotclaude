@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # dotclaude
 
-Drives the `dotclaude` repo, which installs Jordan's Claude Code settings into `~/.claude` from a shared core plus one profile (`home` or `work`). Jordan is not a programmer and never types git. Claude runs every command and explains results in plain words.
+Drives the `dotclaude` repo, which installs Jordan's Claude Code settings into `~/.claude` from a shared core plus one profile (`home`, `work` or `lapis`). Jordan is not a programmer and never types git. Claude runs every command and explains results in plain words.
 
 ## Running the CLI
 
@@ -20,7 +20,7 @@ Verbs: `first-run`, `init`, `plan`, `apply`, `status`, `scrub`.
 Flags: `-Json`, `-Resolve`, `-Profile`, `-Range`, `-Staged`, `-Message`.
 
 - `-Resolve` takes a JSON object string, for example `'{"claudemd:CLAUDE.md":"repo"}'`. Keys are `<Kind>:<Id>` as shown in `plan -Json`; values are `repo` or `local`.
-- `-Profile home|work` is used by `init`, and by `scrub` when `config.json` does not exist yet.
+- `-Profile home|work|lapis` is used by `init`, and by `scrub` when `config.json` does not exist yet.
 - `-Range`, or `-Staged` with `-Message`, applies to `scrub`.
 
 Exit codes:
@@ -58,6 +58,13 @@ Exit codes:
 5. Run `scrub`, then `git push` (on the work profile, on OK and never with `--force`). The pre-push hook repeats the scrub.
 6. Run `plan` and explain it: what will be added, changed or removed, which items wait on a missing secret, and each conflict. On OK, run `apply`, with `-Resolve` for any conflict Jordan decided. Choosing the repo version replaces the file on this computer (a backup is kept); choosing the local version keeps this computer's file and Claude ports it into the repo so the next plan agrees.
 7. Report which items now fit this Claude Code version and which no longer fit, with the minimum version each needs. Tell Jordan that settings and MCP changes need a Claude Code restart.
+
+## The Lapis
+
+The `lapis` profile belongs to one device, and `bash <repo>/scripts/lapis.sh` does its first-run and its sync. Run it
+in Git Bash on the PC, after the change is on GitHub's `main`: it copies the House Rules to the device without their quotes, pulls the
+repo there, runs `apply` and tests the guards. On the device the same command does all but the copy. It takes `-Resolve` as
+`apply` does. The device cannot push, so a local edit it reports is ported on the PC.
 
 ## Conflicts
 

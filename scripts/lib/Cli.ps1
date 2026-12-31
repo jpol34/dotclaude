@@ -71,7 +71,7 @@ function Get-CliRepoAction {
 
 function Invoke-CliInit {
     param($Repo, $LocalDir, $Profile, [bool]$SkipHook)
-    if (-not $Profile) { Write-CliLine 'init needs -Profile home or -Profile work.'; return 1 }
+    if (-not $Profile) { Write-CliLine 'init needs -Profile home, work or lapis.'; return 1 }
     $existing = Read-CliConfig -LocalDir $LocalDir
     if ($existing -and $existing.profile -ne $Profile) {
         Write-CliLine "This machine is already set up with profile '$($existing.profile)'; refusing to switch it to '$Profile'."
@@ -217,7 +217,7 @@ function Invoke-Dotclaude {
         [string]$LocalDir,
         [switch]$Json,
         [string]$Resolve,
-        [ValidateSet('home', 'work')][string]$Profile,
+        [ValidateSet('home', 'work', 'lapis')][string]$Profile,
         [string]$Range,
         [switch]$Staged,
         [string]$Message,

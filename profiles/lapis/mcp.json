@@ -1,0 +1,38 @@
+{
+  "playwright": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "@playwright/mcp@latest",
+      "--headless",
+      "--isolated",
+      "--executable-path",
+      "/usr/bin/chromium",
+      "--output-dir",
+      "/tmp/playwright-mcp"
+    ],
+    "env": {}
+  },
+  "railway": {
+    "type": "stdio",
+    "command": "railway",
+    "args": [
+      "mcp"
+    ],
+    "env": {}
+  },
+  "jordanbot": {
+    "type": "stdio",
+    "command": "bash",
+    "args": [
+      "-lc",
+      "cd ~/projects/jordanbot && exec node deploy/lapis/run.mjs mcp-server/dist/mcp-server/index.js"
+    ],
+    "env": {}
+  },
+  "godaddy": {
+    "type": "http",
+    "url": "https://api.godaddy.com/v1/domains/mcp"
+  }
+}

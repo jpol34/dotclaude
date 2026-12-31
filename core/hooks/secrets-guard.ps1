@@ -41,7 +41,7 @@ $patterns = @(
     'Get-StrongboxSecret\b',
     'Set-StrongboxSecret\b',
     'Remove-StrongboxSecret\b',
-    'secretmanagement\\localstore',
+    'secretmanagement[\\/]localstore',
     'RelayDevLocal',
     '\bStrongbox\b.*-Vault',
     '-Vault\s+Strongbox'

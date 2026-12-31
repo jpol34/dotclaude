@@ -44,7 +44,7 @@ Describe 'CLAUDE.md section pointers' {
             'the user''s CLAUDE\.md, but no org identity'
             '^`CLAUDE\.md` or contributing docs'
         )
-        $profiles = 'home', 'work'
+        $profiles = 'home', 'work', 'lapis'
         $headings = @{}
         foreach ($p in $profiles) {
             $text = Get-ClaudeMdText -Repo $root -Profile $p -LocalDir (Join-Path $root 'no-local-part')
@@ -52,11 +52,11 @@ Describe 'CLAUDE.md section pointers' {
         }
         $ids = @([regex]::Matches((Get-Content -Raw (Join-Path $root 'profiles/work/CLAUDE.md')), '(?m)^- \[([a-z0-9-]+)\]') | ForEach-Object { $_.Groups[1].Value })
 
-        # Home reads its rules from the list on the machine, so home ids are checked only where that list exists.
+        # Home and lapis read their rules from the list on the machine, so their ids are checked only where that list exists.
         $ruleIds = @{ work = $ids }
         $list = Join-Path ($env:CLAUDE_CONFIG_DIR ? $env:CLAUDE_CONFIG_DIR : (Join-Path $HOME '.claude')) 'rules' 'house' 'rules.md'
         if (Test-Path -LiteralPath $list -PathType Leaf) {
-            $ruleIds.home = @([regex]::Matches((Get-Content -Raw -LiteralPath $list), '(?m)^- \[([a-z0-9-]+)\]') | ForEach-Object { $_.Groups[1].Value })
+            $ruleIds.home = $ruleIds.lapis = @([regex]::Matches((Get-Content -Raw -LiteralPath $list), '(?m)^- \[([a-z0-9-]+)\]') | ForEach-Object { $_.Groups[1].Value })
         }
 
         $script:Pointers = [System.Collections.Generic.List[hashtable]]::new()
