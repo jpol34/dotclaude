@@ -43,8 +43,8 @@ BeforeAll {
         Send-Event $Dir (@{ hook_event_name = 'UserPromptSubmit'; session_id = $Session; prompt_id = $Prompt; prompt = $Text } + $Extra) $Env
     }
 
-    function Send-Skill([string]$Dir, [string]$Skill = 'ponder', [string]$Prompt = 'p1', [string]$Session = 's1', [hashtable]$Env = @{}, [hashtable]$Extra = @{}) {
-        Send-Event $Dir (@{ hook_event_name = 'PostToolUse'; session_id = $Session; prompt_id = $Prompt; tool_name = 'Skill'; tool_input = @{ skill = $Skill } } + $Extra) $Env
+    function Send-Skill([string]$Dir, [string]$Skill = 'ponder', [string]$Prompt = 'p1', [string]$Session = 's1', [hashtable]$Env = @{}, [hashtable]$Extra = @{}, [hashtable]$ToolInput = @{}) {
+        Send-Event $Dir (@{ hook_event_name = 'PostToolUse'; session_id = $Session; prompt_id = $Prompt; tool_name = 'Skill'; tool_input = @{ skill = $Skill } + $ToolInput } + $Extra) $Env
     }
 
     function Send-Stop([string]$Dir, [string]$Answer, [string]$Prompt = 'p1', [string]$Session = 's1') {
@@ -158,7 +158,7 @@ Describe 'ponder hook: the log' {
         $text = "Design a $($words -join ' ') for the attic"
         Send-Message $Dir $text | Out-Null
         Send-Message $Dir "/ponder $text" | Out-Null
-        Send-Skill $Dir -Extra @{ tool_response = @{ note = $text } } | Out-Null
+        Send-Skill $Dir -ToolInput @{ args = $text } -Extra @{ tool_response = @{ note = $text } } | Out-Null
         Send-Stop $Dir "Here is the $text" | Out-Null
         $log = Get-Content -Raw (Join-Path $Dir 'log.jsonl')
         @(Get-Rows $Dir).Count | Should -Be 4
@@ -217,6 +217,17 @@ Describe 'ponder hook: stretches' {
         $rows.Count | Should -Be 1
         $rows[0].prompt | Should -Be 'A'
         $rows[0].text | Should -BeExactly $Line
+    }
+
+    It 'gives a stretch to the latest of two runs, also when the line is the same' {
+        foreach ($prompt in 'A', 'B') {
+            Send-Message $Dir "Plan the vegetable beds, part $prompt" $prompt | Out-Null
+            Send-Skill $Dir -Prompt $prompt | Out-Null
+            Send-Stop $Dir "The plan.`n$Line" $prompt | Out-Null
+        }
+        $rows = @(Get-Rows $Dir stretch)
+        $rows.prompt | Should -Be @('A', 'B')
+        $rows.text | Should -BeExactly @($Line, $Line)
     }
 
     It 'logs one after a typed /ponder' {
