@@ -16,9 +16,18 @@ Jordan picks which ones to apply.
    an error, just treat it as no history. If it exists but fails to parse as JSON, treat it as
    corrupt: don't crash the run, note it for the summary line (see step 6), and proceed as if no
    history existed; don't delete or overwrite the file yourself. The log is one file shared across
-   every project, so only act on entries whose `project` field matches the current working
-   directory; a relative path inside an entry's signature resolves against that entry's own
-   `project` field, never against the current working directory. For every matching entry whose
+   every project, so act only on entries that match this session. An entry matches when either
+   holds:
+
+   - its `project` field is this session's project, which is the folder the session started in: the
+     `cwd` of the first transcript entry that has one. The current working directory changes during a
+     session, so it doesn't count.
+   - its target is shared, so it applies in every project: a `hook:` signature, a `file:` signature
+     whose path is absolute or starts with `~`, or a `null` signature whose `home` is not in a repo
+     or a project's memory.
+
+   A relative path inside an entry's signature resolves against that entry's own `project` field,
+   never against the current working directory. For every matching entry whose
    status is `pending` or `applied`, `[live:]`-check whether its target now matches what was
    proposed (read the target file or hook registration directly, don't infer from memory). A
    `null`-signature entry has no target to read directly, so its applied-check falls back to
@@ -30,8 +39,8 @@ Jordan picks which ones to apply.
    one doesn't exist yet.
 
 2. **Find the session.** If Jordan names one, use it. Otherwise use the current session. Transcripts
-   are JSONL files under `~/.claude/projects/<project>/*.jsonl`, where `<project>` is the working
-   directory with separators replaced by `-` (e.g. `C--Users-jorda-projects-strongbox`). The newest
+   are JSONL files under `~/.claude/projects/<project>/*.jsonl`, where `<project>` is the folder
+   the session started in, with separators replaced by `-` (e.g. `C--Users-jorda-projects-strongbox`). The newest
    file by modification time is usually the current or most recent session.
 
 3. **Read the transcript in parts.** Never read a transcript whole: they run to megabytes. Check
@@ -83,8 +92,7 @@ Jordan picks which ones to apply.
    Tag every candidate `[src:]`, `[live:]`, or `[assumed]` before it's considered for the proposal
    list, using the exact marker definitions in `core/CLAUDE.md`'s "Claims in a plan carry their provenance" section; don't
    redefine them here. First check the candidate against any `declined` entries from step 1's
-   history whose `project` field matches the current working directory (the same project-scoping
-   rule as step 1; a different project's entries never match a candidate here). Match by signature
+   history that match this session by step 1's rule. Match by signature
    when the candidate has one, or, when it falls back to the `null`-signature case, by judging
    whether the candidate's proposed text is substantially the same as the declined entry's proposed
    text. A match is dropped, not re-proposed, and that `declined` entry becomes eligible for
