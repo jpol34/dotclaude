@@ -53,6 +53,35 @@ BeforeAll {
     }
     function Invoke-Trigger($Lab, [string[]]$Arguments) { Invoke-Runner $Lab 'trigger.cjs' $Arguments }
     function Get-Case($Result, [string]$Id) { $Result.cases | Where-Object id -EQ $Id }
+
+    # Runs $Code in the runner before its own. `spawn` is the real one, `isSession` knows a session by its arguments, and
+    # `unrelated(stays)` starts a program of somebody else that starts another one, and then stays or exits.
+    function Set-Preload($Lab, [string]$Code) {
+        $file = Join-Path $Lab.Fake 'preload.cjs'
+        Set-Content -LiteralPath $file -Value (@'
+if (!/trigger\.cjs$/.test(process.argv[1] || '')) return;
+const cp = require('child_process');
+const fs = require('fs');
+const { spawn } = cp;
+const isSession = (args) => args.some((arg) => arg.endsWith('ponder-claude.cjs'));
+function unrelated(stays) {
+  const wait = 'setTimeout(() => {}, 40000)';
+  const code = `require('child_process').spawn(process.execPath, ['-e', '${wait}', process.argv[1], 'unrelated'], { detached: true, stdio: 'ignore' }).unref(); ${stays ? wait : ''}`;
+  const args = ['-e', code, process.env.FAKE_DIR, 'unrelated'];
+  if (!stays) return cp.spawnSync(process.execPath, args).pid;
+  const program = spawn(process.execPath, args, { detached: true, stdio: 'ignore' });
+  program.unref();
+  return program.pid;
+}
+'@ + "`n$Code")
+        $Lab.Env = @{ NODE_OPTIONS = '--require "{0}"' -f ($file -replace '\\', '/') }
+    }
+    # Ends the programs that `unrelated` left, and returns how many there were.
+    function Stop-Unrelated($Lab) {
+        $ids = @(Get-Left $Lab | Where-Object { $_ -match ' unrelated\W*$' } | ForEach-Object { [int]($_ -split ':')[0] })
+        foreach ($id in $ids) { Stop-Process -Id $id -Force }
+        $ids.Count
+    }
 }
 
 Describe 'trigger test: what counts as fired' {
@@ -167,9 +196,118 @@ Describe 'trigger test: what a session leaves behind' {
         (Get-Result $lab).cases.runs | Should -Be @('not-fired', 'not-fired')
         Get-Left $lab | Should -BeNullOrEmpty
     }
+
+    It 'ends a helper that a session leaves behind when it ends by itself' -Skip:(-not $IsWindows) {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'left' 'direct' 'tune' @(@{ steps = @(@{ say = 'Here is the answer.' }); child = $true }))
+        Invoke-Trigger $lab @('--arm', 'reminder', '--runs', '2')
+        $lab.Err | Should -BeNullOrEmpty
+        (Get-Result $lab).cases.runs | Should -Be @('not-fired', 'not-fired')
+        Get-Left $lab | Should -BeNullOrEmpty
+    }
+
+    It 'leaves the child of a program alone that got the id of an ended session and has exited too' -Skip:(-not $IsWindows) {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'reused' 'direct' 'tune' @(@{ steps = @(@{ say = 'Here is the answer.' }); child = 'holds' }))
+        Set-Preload $lab @'
+cp.spawn = (program, args, options) => {
+  const child = spawn(program, args, options);
+  if (isSession(args)) child.once('exit', () => { child.pid = unrelated(false); });
+  return child;
+};
+'@
+        Invoke-Trigger $lab @('--arm', 'reminder', '--runs', '2')
+        # One for the check run and one for each of the two runs.
+        Stop-Unrelated $lab | Should -Be 3
+        Get-Left $lab | Should -BeNullOrEmpty
+    }
+
+    It 'leaves a program alone that got the id of a session that died at its start' -Skip:(-not $IsWindows) {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'one')
+        Set-Preload $lab @'
+cp.spawn = (program, args, options) => {
+  const child = spawn(program, args, options);
+  if (!isSession(args)) return child;
+  child.kill();
+  child.pid = unrelated(true);
+  // The runner learns of the end at once, and its output closes later.
+  const emit = child.emit.bind(child);
+  child.emit = (name, ...rest) => (name === 'close' ? setTimeout(emit, 3000, name, ...rest) : emit(name, ...rest));
+  return child;
+};
+'@
+        Invoke-Trigger $lab @('--arm', 'reminder')
+        Stop-Unrelated $lab | Should -Be 2
+        $lab.Code | Should -Be 2
+        @(Get-Seen $lab).Count | Should -Be 0
+    }
+
+    It 'starts no session that it can''t put in a job: <Name>' -Skip:(-not $IsWindows) -ForEach @(
+        @{ Name = 'the program that holds the jobs does not start'; Holder = 'process.exit(1)'; Code = 2; Seen = 0 }
+        @{ Name = 'Windows refuses the first'; Holder = 'answer(0)'; Code = 2; Seen = 0 }
+        @{ Name = 'Windows refuses a later one'; Holder = 'answer(1)'; Code = 1; Seen = 1 }
+    ) {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'one' 'direct' 'tune' @($Answer))
+        Set-Preload $lab (@'
+const answers = `let joins = 0;
+const answer = (good) => require('readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  console.log(line.startsWith('join') && ++joins > good ? 'no made-up reason' : 'ok');
+});
+HOLDER`;
+cp.spawn = (program, args, options) => (/powershell/i.test(program) ? spawn(process.execPath, ['-e', answers], options) : spawn(program, args, options));
+'@ -replace 'HOLDER', $Holder)
+        Invoke-Trigger $lab @('--arm', 'reminder', '--runs', '2')
+        $lab.Code | Should -Be $Code
+        $lab.Err | Should -Match 'could not be put in a job'
+        @(Get-Seen $lab).Count | Should -Be $Seen
+        if ($Code -eq 1) { (Get-Result $lab).cases.runs | Should -Be @('error', 'error') }
+        Get-Left $lab | Should -BeNullOrEmpty
+    }
+
+    It 'ends its sessions when the <Killed> is killed' -Skip:(-not $IsWindows) -ForEach @(
+        @{ Killed = 'runner'; Billed = $true }
+        @{ Killed = 'program that holds the jobs'; Billed = $true }
+        @{ Killed = 'program that holds the jobs, before a billing report,'; Billed = $false }
+    ) {
+        $lab = New-Lab
+        $steps = @(if ($Billed) { @{ event = @{ status = 'allowed' } } }) + @(@{ sleep = 20000 })
+        Set-Cases $lab @(New-Case 'cut' 'direct' 'tune' @(@{ steps = $steps; child = $true }, $Answer))
+        Start-Runner $lab 'trigger.cjs' @('--arm', 'reminder', '--runs', '2')
+        # The folder's log has the message row once the opening message is out.
+        $ready = { Get-ChildItem $lab.Temp -Recurse -Filter 'log.jsonl' -ErrorAction Ignore }
+        for ($i = 0; $i -lt 600 -and -not (& $ready); $i++) { Start-Sleep -Milliseconds 50 }
+        & $ready | Should -Not -BeNullOrEmpty
+        Start-Sleep -Milliseconds 500
+        if ($Killed -eq 'runner') { $lab.Process.Kill() }
+        else {
+            $holder = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($lab.Process.Id) AND Name = 'powershell.exe'"
+            @($holder).Count | Should -Be 1
+            Stop-Process -Id $holder.ProcessId -Force
+        }
+        Wait-Runner $lab
+        for ($i = 0; $i -lt 20 -and (Get-Left $lab); $i++) { Start-Sleep -Milliseconds 100 }
+        Get-Left $lab | Should -BeNullOrEmpty
+        Get-Unended $lab | Should -BeNullOrEmpty
+        if ($Killed -eq 'runner') { return }
+        $lab.Err | Should -Match ($Billed ? 'holds its job stopped.*Trying once more' : 'Stopped: .*no billing report')
+        @((Get-Result $lab).cases[0].runs) | Should -Be ($Billed ? @('not-fired', 'not-fired') : @())
+    }
 }
 
 Describe 'trigger test: the session it starts' {
+    It 'says so when Claude Code can''t be started' {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'one')
+        $broken = Join-Path $lab.Fake 'claude.exe'
+        Set-Content -LiteralPath $broken -Value 'not a program'
+        $lab.Env = @{ PONDER_CLAUDE = $null; CLAUDE_CODE_EXECPATH = $broken }
+        Invoke-Trigger $lab @('--arm', 'reminder')
+        $lab.Code | Should -Be 2
+        $lab.Err | Should -Match '^Not started: .*could not start \([A-Z]+\)'
+    }
+
     It 'delivers the message and the text before it byte for byte' {
         $lab = New-Lab
         $before = "Line one`r`nsays `"quoted`" & 'single' %PATH% `$HOME ``tick```n  caf$([char]0xE9) "
@@ -268,7 +406,7 @@ Describe 'trigger test: runs that prove nothing' -ForEach @{ Rows = $Unproved } 
 
     It 'ends a run that passes the time limit, tries once more, and needs two good runs' {
         $lab = New-Lab
-        $hang = @{ steps = @(@{ sleep = 8000 }); child = $true }
+        $hang = @{ steps = @(@{ event = @{ status = 'allowed' } }, @{ sleep = 8000 }); child = $true }
         Set-Cases $lab @((New-Case 'slow' 'ponder' 'tune' @($hang, $hang, $Fire, $Fire)), (New-Case 'slower' 'direct' 'tune' @($hang, $hang, $Answer, $hang)))
         Invoke-Trigger $lab @('--arm', 'reminder', '--timeout', '3')
         $result = Get-Result $lab
@@ -360,10 +498,15 @@ Describe 'trigger test: a later run that stops everything' -ForEach @{ Rows = $S
         Assert-NothingLeft $lab
     }
 
-    It 'stops when a run times out after a request with no billing report' {
+    It 'stops when a run with no billing report <Name>' -ForEach @(
+        @{ Name = 'times out after a reply'; Attempt = @{ late = $true; steps = @(@{ call = 'Skill'; input = @{ skill = 'ponder' } }, @{ sleep = 5000 }) } }
+        @{ Name = 'times out before any reply'; Attempt = @{ steps = @(@{ sleep = 8000 }) } }
+        @{ Name = 'has a result and no reply'; Attempt = @{ steps = @(); event = $false; result = @{ result = 'hi' } } }
+    ) {
         $lab = New-Lab
-        Set-Cases $lab @(New-Case 'one' 'ponder' 'tune' @(@{ late = $true; steps = @($Ponder, $Long) }))
+        Set-Cases $lab @(New-Case 'one' 'ponder' 'tune' @($Attempt))
         Invoke-Trigger $lab @('--arm', 'reminder', '--timeout', '3')
+        $lab.Code | Should -Be 1
         $lab.Err | Should -Match 'Stopped: .*no billing report'
         @(Get-Seen $lab 'case').Count | Should -Be 1
     }

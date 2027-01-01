@@ -49,7 +49,12 @@ const seen = {
   files: list(process.cwd()),
   env: Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(PONDER|CLAUDE)/.test(name))),
 };
-const record = () => fs.writeFileSync(path.join(dir, `seen-${process.pid}-${started}.json`), JSON.stringify(seen));
+// The runner can end this program at any moment, so the record is replaced whole.
+function record() {
+  const name = `${process.pid}-${started}.json`;
+  fs.writeFileSync(path.join(dir, `part-${name}`), JSON.stringify(seen));
+  fs.renameSync(path.join(dir, `part-${name}`), path.join(dir, `seen-${name}`));
+}
 // On Windows Node ends its own children with it, unless they are detached.
 // The lab's folder on its command line is how the tests know a helper again. One that 'holds' keeps the output open.
 function helper(stdio) {
@@ -126,13 +131,13 @@ for (const step of steps) {
     const allowed = step.unguarded || runHooks('PreToolUse', { tool_name: step.call, tool_input: step.input || {} });
     if (!allowed) denials.push({ tool_name: step.call, tool_use_id: id });
     else if (step.call === 'Skill') runHooks('PostToolUse', { tool_name: 'Skill', tool_input: step.input });
+    seen.refused = denials.map((denial) => denial.tool_name);
+    record();
     print({
       type: 'user', session_id: session, parent_tool_use_id: null,
       message: { role: 'user', content: [{ type: 'tool_result', content: allowed ? 'done' : 'PreToolUse hook error', is_error: !allowed, tool_use_id: id }] },
       ...(!allowed && { tool_result_meta: [{ id, non_execution_kind: 'permission-rule', refused_by: 'hook', permission_decision: { decision: 'reject', source: 'hook' } }] }),
     });
-    seen.refused = denials.map((denial) => denial.tool_name);
-    record();
   }
 }
 if (!billed) bill();
