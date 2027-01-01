@@ -92,8 +92,10 @@ Describe 'the lapis profile' {
         $Text | Should -Match '(?m)^- `RAM_GB: 8`'
     }
 
-    It 'sets nothing that skips a permission prompt' {
-        foreach ($key in 'permissions', 'autoMode', 'skipDangerousModePermissionPrompt', 'skipAutoPermissionPrompt', 'sandbox') { $Settings.Contains($key) | Should -BeFalse -Because $key }
+    It 'lets a session ask to skip permission prompts and makes none do so by itself' {
+        # Background sessions ignore bypassPermissions unless the acceptance is in the user's settings.
+        $Settings['skipDangerousModePermissionPrompt'] | Should -BeTrue
+        foreach ($key in 'permissions', 'autoMode', 'skipAutoPermissionPrompt', 'sandbox') { $Settings.Contains($key) | Should -BeFalse -Because $key }
         ConvertTo-CanonicalJson $Settings | Should -Not -Match 'bypassPermissions|defaultMode|dangerously'
     }
 
