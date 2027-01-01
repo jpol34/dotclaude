@@ -120,6 +120,8 @@ Describe 'Get-DesiredSettings' {
         $homeSettings = Get-DesiredSettings -Repo $RepoRoot -Profile home
         $homeSettings.env['CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS'] | Should -BeExactly '6'
         $homeSettings.env['CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS'] | Should -BeOfType [string]
+        # Workshop's cap is floor((WORKSHOP_RAM_GB - 4) / 4).
+        [math]::Floor(([int]$homeSettings.env['WORKSHOP_RAM_GB'] - 4) / 4) | Should -Be 6
         $homeSettings.env.Keys | Should -Contain 'CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION'
 
         $workSettings = Get-DesiredSettings -Repo $RepoRoot -Profile work

@@ -145,7 +145,7 @@ Applies to Workshop and to any skill or workflow that dispatches multiple worker
 not just a single ad hoc subagent call.
 
 - **Concurrency budget is config, not a hardcoded number.** The cap is the Workshop profile's
-  `cap`, else sized from `RAM_GB` (set per
+  `cap`, else the number the machine's profile part below sets, else sized from `RAM_GB` (set per
   machine in `dotclaude-local/CLAUDE.md`) and the weight of the workers:
   - **Heavy workers**: an agent plus its own dev server, build, or test process:
     `cap = floor((RAM_GB - 4) / 4)`, reserving 4GB headroom for the OS/other sessions and

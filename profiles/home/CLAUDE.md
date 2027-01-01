@@ -25,6 +25,8 @@ that as an open gap, not something already handled, if a task depends on it.
 
 ## Environment
 
+- **Agents at once: 6**, heavy and light together, Jordan's number for this machine. `WORKSHOP_RAM_GB` in the home
+  settings gives Workshop that cap; it is not the installed memory. Heavy test runs still wait for free memory.
 - MCP servers on everywhere: `railway` (deploys, logs, metrics), `playwright` (E2E), `github` (PRs,
   issues, checks) and the rest of dotclaude's core and home `mcp.json`. These four are off unless the project
   added them. To add one, run its line from Bash in the project's folder, then start or resume a session:
