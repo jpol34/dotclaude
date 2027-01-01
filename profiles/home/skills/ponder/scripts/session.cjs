@@ -1,6 +1,7 @@
 // What the two ponder tests share: starting a session that touches nothing real, reading its stream, checking that no
-// run can be charged for, and writing results. Run directly, this file is the hook that refuses tools in those sessions:
-//   node session.cjs guard <trigger|compare> <session folder>
+// run can be charged for, and writing results. Run directly, this file has two uses:
+//   node session.cjs guard <trigger|compare> <session folder>   the hook that refuses tools in those sessions
+//   node session.cjs gate <program> <arguments>                 starts a session's program once it is in its job (Windows)
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -192,118 +193,239 @@ function sessionEnv(folder, remind) {
   return env;
 }
 
-// Ends a session and all it started, and looks again until nothing is left: a program can start one more helper while its
-// tree is being read, and Windows then keeps that helper, sometimes frozen for good. An id alone names no process, because
-// Windows gives it out again, so each is known by its id and start time. It reads one session a line, and answers each.
-const END_TREE = String.raw`
+// On Windows each session runs in a job object. Windows puts every program that a session starts into the job, and ending the
+// job ends exactly those. Node can't make a job, so one PowerShell program holds them all, and its own end ends them too.
+// It reads one request a line and answers each with 'ok' or 'no <reason>':
+//   hold <number> <process id>   keeps the process open, so that Windows can't give its id to another program
+//   join <number>                puts it in a new job
+//   end <number>                 ends the job, and answers once no program is left in it
+const HOLD_JOBS = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-try { [void](Get-CimInstance Win32_Process -Property ProcessId) } catch { }
-while ($line = [Console]::In.ReadLine()) {
-  $number, $id, $start = $line -split ' '
-  try {
-    $root = [uint32]$id
-    $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$start).LocalDateTime
-    $tree = New-Object Collections.ArrayList
-    $known = @{}
-    $stuck = @{}
-    do {
-      $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Where-Object { $_.CreationDate })
-      $holder = @{}
-      foreach ($p in $all) { $holder[$p.ProcessId] = $p }
-      if (-not $tree.Count) {
-        $first = $holder[$root]
-        $born = if ($first -and $first.CreationDate -le $since) { $first.CreationDate } else { $since }
-        [void]$tree.Add(@{ Id = $root; Born = $born })
-      }
-      for ($i = 0; $i -lt $tree.Count; $i++) {
-        $parent = $tree[$i]
-        $now = $holder[$parent.Id]
-        foreach ($p in $all) {
-          if ($p.ParentProcessId -ne $parent.Id -or $p.CreationDate -lt $parent.Born) { continue }
-          if ($now -and $now.CreationDate -gt $parent.Born -and $p.CreationDate -ge $now.CreationDate) { continue }
-          $key = '{0} {1}' -f $p.ProcessId, $p.CreationDate.Ticks
-          if ($known[$key]) { continue }
-          $known[$key] = $true
-          [void]$tree.Add(@{ Id = $p.ProcessId; Born = $p.CreationDate })
-        }
-      }
-      $live = @($tree | Where-Object { $holder[$_.Id] -and $holder[$_.Id].CreationDate -eq $_.Born -and -not $stuck[$_.Id] })
-      foreach ($one in $live) {
-        try { $process = [Diagnostics.Process]::GetProcessById($one.Id) } catch { continue }
-        try {
-          # An open handle keeps the id from being given out again.
-          [void]$process.Handle
-          if ([Math]::Abs(($process.StartTime - $one.Born).TotalMilliseconds) -ge 1) { continue }
-          $process.Kill()
-          if (-not $process.WaitForExit(5000)) { throw 'it did not end' }
-        } catch {
-          if ($process.HasExited) { continue }
-          $stuck[$one.Id] = $true
-          [Console]::Error.WriteLine('Could not end process {0}: {1}' -f $one.Id, $_.Exception.Message)
-        }
-      }
-    } while ($live.Count)
-  } catch {
-    [Console]::Error.WriteLine('Could not end all of a session: ' + $_.Exception.Message)
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public sealed class Session {
+  const int ProcessList = 3, ExtendedLimits = 9;
+  const uint KillOnJobClose = 0x2000, WaitAndQuery = 0x101000;
+  const int MoreData = 234;
+
+  [StructLayout(LayoutKind.Sequential)] struct Limits {
+    public long ProcessTime, JobTime;
+    public uint Flags;
+    public UIntPtr LeastMemory, MostMemory;
+    public uint Processes;
+    public UIntPtr Affinity;
+    public uint Priority, Scheduling;
+    public ulong Reads, Writes, Others, ReadBytes, WriteBytes, OtherBytes;
+    public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
   }
-  [Console]::Out.WriteLine($number)
+
+  [DllImport("kernel32", SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr security, IntPtr name);
+  [DllImport("kernel32", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
+  [DllImport("kernel32", SetLastError = true)] static extern bool QueryInformationJobObject(IntPtr job, int kind, IntPtr list, int size, IntPtr written);
+  [DllImport("kernel32", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32", SetLastError = true)] static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+  [DllImport("kernel32")] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool inside);
+  [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+  [DllImport("kernel32")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+  [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
+
+  readonly Process process;
+  IntPtr job;
+
+  public Session(int id) {
+    process = Process.GetProcessById(id);
+    IntPtr opened = process.Handle;
+  }
+
+  static void Check(bool done) { if (!done) throw new Win32Exception(); }
+
+  public void Join() {
+    job = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
+    Check(job != IntPtr.Zero);
+    Limits limits = new Limits { Flags = KillOnJobClose };
+    Check(SetInformationJobObject(job, ExtendedLimits, ref limits, Marshal.SizeOf(typeof(Limits))));
+    Check(AssignProcessToJobObject(job, process.Handle));
+  }
+
+  int[] Members() {
+    for (int room = 256; ; room *= 2) {
+      int size = 8 + room * IntPtr.Size;
+      IntPtr list = Marshal.AllocHGlobal(size);
+      try {
+        if (QueryInformationJobObject(job, ProcessList, list, size, IntPtr.Zero)) {
+          int[] ids = new int[Marshal.ReadInt32(list, 4)];
+          for (int i = 0; i < ids.Length; i++) ids[i] = (int)(long)Marshal.ReadIntPtr(list, 8 + i * IntPtr.Size);
+          return ids;
+        }
+        if (Marshal.GetLastWin32Error() != MoreData) throw new Win32Exception();
+      } finally { Marshal.FreeHGlobal(list); }
+    }
+  }
+
+  public void End() {
+    List<IntPtr> opened = new List<IntPtr>();
+    try {
+      if (job == IntPtr.Zero) return;
+      Stopwatch time = Stopwatch.StartNew();
+      // A program that was being started while the job was ended can still turn up in it.
+      for (int[] ids = Members(); ids.Length > 0; ids = Members()) {
+        if (time.ElapsedMilliseconds > 5000) throw new TimeoutException(ids.Length + " of its programs did not end");
+        int first = opened.Count;
+        foreach (int id in ids) {
+          IntPtr member = OpenProcess(WaitAndQuery, false, id);
+          if (member != IntPtr.Zero) opened.Add(member);
+        }
+        Check(TerminateJobObject(job, 1));
+        // A program leaves the job a little before it lets go of its files and folder.
+        for (int i = first; i < opened.Count; i++) {
+          bool inside;
+          if (IsProcessInJob(opened[i], job, out inside) && inside) WaitForSingleObject(opened[i], (uint)Math.Max(0, 5000 - time.ElapsedMilliseconds));
+        }
+        Thread.Sleep(1);
+      }
+    } finally {
+      foreach (IntPtr member in opened) CloseHandle(member);
+      if (job != IntPtr.Zero) CloseHandle(job);
+      process.Dispose();
+    }
+  }
+}
+'@
+$sessions = @{}
+while ($line = [Console]::In.ReadLine()) {
+  $request, $number, $id = $line -split ' '
+  $answer = 'ok'
+  try {
+    if ($request -eq 'hold') { $sessions[$number] = New-Object Session ([int]$id) }
+    elseif ($request -eq 'join') { $sessions[$number].Join() }
+    elseif ($sessions[$number]) {
+      $session = $sessions[$number]
+      $sessions.Remove($number)
+      $session.End()
+    }
+  } catch { $answer = 'no ' + ($_.Exception.GetBaseException().Message -replace '\s+', ' ') }
+  [Console]::Out.WriteLine($answer)
 }
 `;
 
-// The program that runs END_TREE. It stays ready, because a session goes on using the plan while one starts.
-let ender = null;
+// It stays ready, because compiling takes longer than a session takes to start.
+let holder = null;
 
-function openEnder() {
-  if (!WINDOWS || ender) return;
+function openHolder() {
+  if (holder) return holder;
   const powershell = path.join(process.env.SystemRoot || 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
   const env = { ...process.env };
   // PowerShell 7 puts its own modules on this path, and Windows PowerShell can't load them.
   for (const name of Object.keys(env)) if (/^PSModulePath$/i.test(name)) delete env[name];
   // It would otherwise write a module cache, into the current folder where the home folder is unusual.
   env.PSModuleAnalysisCachePath = 'nul';
-  const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(END_TREE, 'utf16le').toString('base64')],
+  const program = spawn(powershell, ['-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(HOLD_JOBS, 'utf16le').toString('base64')],
     { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
-  const own = ender = { child, waiting: new Map(), count: 0 };
-  const gone = () => {
-    if (ender === own) ender = null;
-    if (own.waiting.size) process.stderr.write('The program that ends sessions stopped, so a helper may be left.\n');
-    for (const done of own.waiting.values()) done();
+  const waiting = [];
+  let gone = false;
+  const own = holder = {
+    count: 0,
+    close: () => program.stdin.end(),
+    // Settles with the answer, or with null when the program has stopped.
+    ask: (request) => new Promise((resolve) => {
+      if (gone) return resolve(null);
+      waiting.push(resolve);
+      program.stdin.write(`${request}\n`);
+    }),
   };
-  child.on('error', gone);
-  child.on('exit', gone);
-  child.stdin.on('error', () => { /* its exit tells */ });
+  const stopped = () => {
+    gone = true;
+    if (holder === own) holder = null;
+    for (const resolve of waiting.splice(0)) resolve(null);
+  };
+  program.on('error', stopped);
+  program.on('exit', stopped);
+  program.stdin.on('error', () => { /* its exit tells */ });
   let rest = '';
-  child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk) => {
-    const lines = (rest + chunk).split('\n');
+  program.stdout.setEncoding('utf8');
+  program.stdout.on('data', (chunk) => {
+    const lines = (rest + chunk).split(/\r?\n/);
     rest = lines.pop();
-    for (const line of lines) own.waiting.get(Number(line))?.();
+    for (const line of lines) waiting.shift()?.(line);
   });
+  return own;
 }
 
-function closeEnder() {
-  ender?.child.stdin.end();
-  ender = null;
+function closeHolder() {
+  holder?.close();
+  holder = null;
 }
 
-// Settles once the session's processes are gone. `since` is a time at which the session had started.
-function endTree(child, since) {
-  if (!WINDOWS) {
-    try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
-    return Promise.resolve();
+const PIPES = ['pipe', 'pipe', 'pipe'];
+const NO_HOLDER = 'the program that holds its job stopped';
+
+// A session's program, and everything it starts. `opened` settles once the program may start, with what went wrong or null.
+class SessionProgram {
+  constructor(program, args, options) {
+    if (!WINDOWS) {
+      this.child = spawn(program, args, { ...options, detached: true, stdio: PIPES });
+      this.opened = Promise.resolve(null);
+      return;
+    }
+    // The program must not start anything before it is in its job, so a gate takes its place in the job first.
+    this.child = spawn(process.execPath, [__filename, 'gate', program, ...args], { ...options, windowsHide: true, stdio: [...PIPES, 'pipe'] });
+    this.holder = openHolder();
+    this.number = ++this.holder.count;
+    this.child.stdio[3].on('error', () => { /* the exit code tells */ });
+    this.opened = this.open();
   }
-  openEnder();
-  const { waiting, child: program } = ender;
-  const number = ++ender.count;
-  return new Promise((resolve) => {
-    waiting.set(number, () => {
-      waiting.delete(number);
-      child.kill();
-      resolve();
-    });
-    program.stdin.write(`${number} ${child.pid} ${since}\n`);
-  });
+
+  async open() {
+    const { child } = this;
+    const failed = (answer) => `it could not be put in a job (${answer?.replace(/^no /, '') ?? NO_HOLDER})`;
+    const held = await this.holder.ask(`hold ${this.number} ${child.pid}`);
+    // While Node hasn't seen the gate end, its id can't have gone to another program, so the right one is held.
+    if (this.ended || child.exitCode !== null || child.signalCode !== null) return 'it ended before it started';
+    if (held !== 'ok') return failed(held);
+    const joined = await this.holder.ask(`join ${this.number}`);
+    if (joined !== 'ok') return failed(joined);
+    this.joined = true;
+    if (!this.ended) child.stdio[3].write('\n');
+    return null;
+  }
+
+  // Settles once all its programs are gone, with false when the job was lost before.
+  end() {
+    this.ended ??= this.endAll();
+    return this.ended;
+  }
+
+  async endAll() {
+    if (!WINDOWS) {
+      try { process.kill(-this.child.pid, 'SIGKILL'); } catch { /* already gone */ }
+      return true;
+    }
+    // Before its job is there, the gate is all there is to end.
+    if (!this.joined) this.child.kill();
+    const answer = await this.holder.ask(`end ${this.number}`);
+    this.child.kill();
+    if (answer?.startsWith('no')) process.stderr.write(`Could not end all of a session: ${answer.slice(3)}\n`);
+    return answer !== null;
+  }
+}
+
+// Runs in the gate. The program gets the gate's own input and output, and the gate ends with its exit code.
+function gate(program, args) {
+  if (fs.readSync(3, Buffer.alloc(1)) !== 1) process.exit(1);
+  const failed = (error) => {
+    fs.writeSync(3, error.code);
+    process.exit(1);
+  };
+  try {
+    spawn(program, args, { stdio: 'inherit', windowsHide: true }).on('error', failed).on('exit', (code) => process.exit(code ?? 1));
+  } catch (error) { failed(error); }
 }
 
 class Runner {
@@ -313,7 +435,7 @@ class Runner {
     this.stopped = null;
     this.model = null;
     this.live = new Set();
-    openEnder();
+    if (WINDOWS) openHolder();
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => this.stop('the test was interrupted.'));
   }
 
@@ -341,43 +463,52 @@ class Runner {
     return new Promise((resolve) => {
       if (this.stopped !== null) return resolve(stream);
       const [program, ...first] = this.claude;
-      const child = spawn(program, [...first, ...BASE_ARGS, ...args], {
-        cwd: folder.work, env: sessionEnv(folder, remind), windowsHide: true, detached: !WINDOWS, stdio: ['pipe', 'pipe', 'pipe'],
-      });
-      const since = Date.now();
+      const session = new SessionProgram(program, [...first, ...BASE_ARGS, ...args], { cwd: folder.work, env: sessionEnv(folder, remind) });
+      const { child } = session;
+      let timer;
       let ending = false;
       let finished = false;
-      let ended = Promise.resolve();
       const end = () => {
         if (ending) return;
         ending = true;
         folder.cut = true;
-        ended = endTree(child, since);
+        session.end();
       };
-      const timer = setTimeout(() => {
-        if (ending) return;
-        stream.problem = 'it passed the time limit';
-        end();
-      }, this.timeout);
-      const finish = (code) => {
+      const finish = async (code) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
         this.live.delete(end);
-        child.stdout.destroy();
-        child.stderr.destroy();
+        for (const pipe of child.stdio) pipe?.destroy();
         if (!ending && code !== 0) stream.problem ??= `it ended with exit code ${code}`;
-        if (stream.asked && !stream.billed) this.stop('a run gave no billing report, so credits can\'t be ruled out.');
-        ended.then(() => resolve(stream));
+        this.needBilling(stream, ending);
+        // Elsewhere only a session that is cut off is ended: an id proves nothing once its program is gone.
+        if ((WINDOWS || ending) && !await session.end() && !ending) {
+          stream.problem = NO_HOLDER;
+          this.needBilling(stream, true);
+        }
+        resolve(stream);
       };
       this.live.add(end);
+      session.opened.then((problem) => {
+        if (finished || ending) return;
+        if (problem) {
+          stream.problem = problem;
+          return end();
+        }
+        timer = setTimeout(() => {
+          if (ending) return;
+          stream.problem = 'it passed the time limit';
+          end();
+        }, this.timeout);
+      });
 
       let rest = '';
       const take = (line) => {
         if (ending || !line.trim()) return;
         try {
           this.read(stream, line);
-          // With every call answered no hook is running. On Windows a hook's shell can outlive its session.
+          // With every call answered no hook is running, so none is cut off before it writes its log row.
           if (stream.billed && stream.calls.every((call) => stream.answered.has(call.id)) && settled(stream)) end();
         } catch (error) { stream.problem = `its output could not be read (${error.message})`; }
       };
@@ -398,11 +529,18 @@ class Runner {
       // A process left behind can hold the pipes open after the session itself is gone.
       child.on('exit', (code) => setTimeout(() => {
         if (finished) return;
-        if (!ending) ended = endTree(child, since);
-        ended.then(() => finish(code));
+        session.end().then(() => finish(code));
       }, 5000).unref());
+      child.stdio[3]?.on('data', (error) => { stream.problem = `it could not start (${error})`; });
       child.stdin.end(input);
     });
+  }
+
+  // Stops the test when a run may have sent a request and gave no billing report. A request goes out after the opening
+  // message, and a run that is cut off can't show whether it was sent.
+  needBilling(stream, cut) {
+    const answered = stream.result && !stream.result.is_error;
+    if (!stream.billed && (stream.asked || answered || (cut && stream.init))) this.stop('a run gave no billing report, so credits can\'t be ruled out.');
   }
 
   read(stream, line) {
@@ -585,7 +723,7 @@ async function start(main) {
     process.exitCode = error instanceof Refusal ? 2 : 1;
     process.stderr.write(error instanceof Refusal ? `Not started: ${error.message}\n` : `${error.stack}\n`);
   }
-  closeEnder();
+  closeHolder();
   if (![...closed].some((folder) => folder.cut)) return;
   // A hook of a session that was cut off can still write its log row, which brings the folder back.
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -597,4 +735,8 @@ module.exports = {
   openFolder, parallelRuns, pickIds, pluginName, pool, readJson, readOptions, setupProblem, start, userPlugins, wholeNumber, withRetry, writeSettings,
 };
 
-if (require.main === module && process.argv[2] === 'guard') guard(process.argv[3], process.argv[4]);
+if (require.main === module) {
+  const [use, first, ...others] = process.argv.slice(2);
+  if (use === 'guard') guard(first, others[0]);
+  if (use === 'gate') gate(first, others);
+}
