@@ -201,6 +201,28 @@ case "`$cmd" in
 esac
 "@
         if (-not $IsWindows) { & chmod +x (Join-Path $Bin 'ssh') }
+        # Git for Windows turns line ends on a checkout, which Linux does not.
+        Write-TestFile (Join-Path $Device '.gitconfig') "[core]`n`tautocrlf = false`n"
+        $script:Workshop = Join-Path $Pc 'projects/workshop'
+        & git init -q -b main $Workshop
+        & git -C $Workshop config core.autocrlf false
+        & git -C $Workshop config commit.gpgsign false
+        & git -C $Workshop config user.name t
+        & git -C $Workshop config user.email t@example.com
+        # Commits on the PC's `live`, which like the real one is not the branch that is checked out.
+        $script:SaveLive = {
+            param([string]$Text)
+            & git -C $Workshop checkout -q -B live
+            Write-TestFile (Join-Path $Workshop 'plugin/bin/canvas') "#!/usr/bin/env bash`necho $Text`n"
+            & git -C $Workshop add plugin
+            & git -C $Workshop update-index --chmod=+x plugin/bin/canvas
+            & git -C $Workshop commit -q -m $Text
+            & git -C $Workshop checkout -q -B main
+            & git -C $Workshop rev-parse live
+        }
+        $script:Live = & $SaveLive one
+        $script:Copy = Join-Path $Device 'projects/workshop-live'
+        $script:CopyCanvas = Join-Path $Copy 'plugin/bin/canvas'
         & git init -q -b main $House
         & git -C $House config core.autocrlf false
         $script:SaveList = {
@@ -249,5 +271,62 @@ esac
         $r.Code | Should -Not -Be 0
         $r.Out | Should -Match 'uncommitted edit'
         Join-Path $Root 'stdin' | Should -Not -Exist
+    }
+    It 'makes the copy of Workshop on the first run and updates its checkout after a commit' {
+        $r = & $Run
+        $r.Code | Should -Be 0 -Because $r.Out
+        & git -C $Copy rev-parse HEAD | Should -Be $Live
+        & git -C $Copy branch --show-current | Should -Be 'live'
+        & git -C $Copy config receive.denyCurrentBranch | Should -Be 'updateInstead'
+        [IO.File]::ReadAllText($CopyCanvas) | Should -Be "#!/usr/bin/env bash`necho one`n"
+
+        $next = & $SaveLive two
+        $r = & $Run
+        $r.Code | Should -Be 0 -Because $r.Out
+        & git -C $Copy rev-parse HEAD | Should -Be $next
+        [IO.File]::ReadAllText($CopyCanvas) | Should -Be "#!/usr/bin/env bash`necho two`n"
+        & git -C $Copy status --porcelain | Should -BeNullOrEmpty
+    }
+
+    It 'changes nothing in the copy of Workshop when there is nothing new' {
+        (& $Run).Code | Should -Be 0
+        $state = { (Get-Item $CopyCanvas).LastWriteTimeUtc.Ticks; Get-Content (Join-Path $Copy '.git/logs/HEAD'); Get-Content (Join-Path $Copy '.git/config') }
+        $before = & $state
+        $r = & $Run
+        $r.Code | Should -Be 0 -Because $r.Out
+        & $state | Should -Be $before
+    }
+
+    It 'ends with an error that names local changes in the copy, <Name>, and leaves them' -ForEach @(
+        @{ Name = 'with a new commit to send'; New = $true }
+        @{ Name = 'with nothing new to send'; New = $false }
+    ) {
+        (& $Run).Code | Should -Be 0
+        Write-TestFile $CopyCanvas "edited there`n"
+        if ($New) { & $SaveLive two | Out-Null }
+        Remove-Item (Join-Path $Root 'stdin')
+        $r = & $Run
+        $r.Code | Should -Not -Be 0
+        $r.Out | Should -Match 'local changes'
+        $r.Out | Should -Match 'plugin/bin/canvas'
+        [IO.File]::ReadAllText($CopyCanvas) | Should -Be "edited there`n"
+        & git -C $Copy rev-parse HEAD | Should -Be $Live
+        Join-Path $Root 'stdin' | Should -Exist
+    }
+
+    It 'updates the device and then ends with an error when Workshop cannot be sent: <Name>' -ForEach @(
+        @{ Name = 'the push fails'; Break = { Write-TestFile (Join-Path $Copy '.git/hooks/pre-receive') "#!/bin/sh`nexit 1`n"; if (-not $IsWindows) { & chmod +x (Join-Path $Copy '.git/hooks/pre-receive') } } }
+        @{ Name = 'the copy has a commit of its own'; Break = { & git -C $Copy -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m own } }
+        @{ Name = 'the copy is on another branch'; Break = { & git -C $Copy checkout -q -b other } }
+        @{ Name = 'the PC has no Workshop'; Break = { Rename-Item $Workshop 'gone' } }
+    ) {
+        (& $Run).Code | Should -Be 0
+        & $SaveLive two | Out-Null
+        & $Break
+        Remove-Item (Join-Path $Root 'stdin')
+        $r = & $Run
+        $r.Code | Should -Not -Be 0
+        $r.Out | Should -Match 'Workshop was not sent'
+        Join-Path $Root 'stdin' | Should -Exist
     }
 }
