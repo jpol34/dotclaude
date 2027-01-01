@@ -1,0 +1,12 @@
+{
+  "project": "dotclaude",
+  "canvasDir": "~/.claude/workshop/canvas/dotclaude-a0fb3d3cd4",
+  "plansPath": "../docs/superpowers/plans",
+  "commands": {
+    "install": "none",
+    "testFiles": "pwsh -NoProfile -Command \"Invoke-Pester -Path {files}\"",
+    "typecheck": "none",
+    "guard": "pwsh -NoProfile -File scripts/dotclaude.ps1 scrub -Range main..HEAD",
+    "gate": "pwsh -NoProfile -File scripts/test.ps1"
+  }
+}
