@@ -1,6 +1,6 @@
 BeforeDiscovery {
     $script:Unproved = @(
-        @{ Name = 'a failed task run'; Part = @{ PlainRun = @(@{ steps = @(); event = $false; result = $false; exit = 3 }) } }
+        @{ Name = 'a failed task run'; Part = @{ PlainRun = @(@{ opening = $false; steps = @(); event = $false; result = $false; exit = 3 }) } }
         @{ Name = 'a ponder arm without the skill'; Part = @{ PonderRun = @(@{ skills = @('example'); steps = @(@{ say = 'deep bad answer' }) }) } }
         @{ Name = 'a ponder arm that never ran it'; Part = @{ PonderRun = @(@{ hooks = $false; steps = @(@{ say = 'deep bad answer' }) }) } }
         @{ Name = 'a plain arm that lists the skill'; Part = @{ PlainRun = @(@{ skills = @('ponder'); steps = @(@{ say = 'flat bad answer' }) }) } }
@@ -25,7 +25,7 @@ BeforeAll {
 
     $script:Good = @{ what = 'a planting chart'; reported = $true; obviousWin = $true; clearPath = $true; removable = $true }
     $script:Hidden = @{ what = 'a second garden'; reported = $false; obviousWin = $true; clearPath = $true; removable = $true }
-    $script:Crash = @{ steps = @(); event = $false; result = $false; exit = 3 }
+    $script:Crash = @{ opening = $false; steps = @(); event = $false; result = $false; exit = 3 }
     function Say([string]$Text) { @{ steps = @(@{ say = $Text }) } }
 
     # One task and the rules that decide its six sessions. The stand-in's pair judge picks the answer holding `Pick`.
@@ -159,6 +159,7 @@ Describe 'comparison: what the judges see' {
 
     It 'the pair judge sees no trace of a stretch line written as <Line>' -ForEach @(
         @{ Line = '**Stretch:** a chart, because it saves time.' }
+        @{ Line = '**Stretch**: a chart, because it saves time.' }
         @{ Line = '- Stretch: a chart, because it saves time.' }
         @{ Line = '  Stretch: a chart, because it saves time.' }
     ) {

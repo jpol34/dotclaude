@@ -4,7 +4,7 @@ BeforeDiscovery {
         @{ Name = 'a run with a plugin on'; Attempt = @{ plugins = @(@{ name = 'workshop' }); steps = @(@{ say = 'hi' }) } }
         @{ Name = 'a run whose hook never logged'; Attempt = @{ hooks = $false; steps = @(@{ say = 'hi' }) } }
         @{ Name = 'a run whose reminder was missing'; Attempt = @{ hookEnv = @{ PONDER_REMIND = '0' }; steps = @(@{ say = 'hi' }) } }
-        @{ Name = 'a crash'; Attempt = @{ steps = @(); event = $false; result = $false; exit = 3 } }
+        @{ Name = 'a crash at its start'; Attempt = @{ opening = $false; steps = @(); event = $false; result = $false; exit = 3 } }
         @{ Name = 'a run with no answer'; Attempt = @{ steps = @(@{ say = ' ' }) } }
         @{ Name = 'an error reply'; Attempt = @{ steps = @(@{ say = 'hi' }); result = @{ is_error = $true; subtype = 'error_during_execution' } } }
         @{ Name = 'a run with no result line'; Attempt = @{ steps = @(@{ say = 'hi' }); result = $false } }
@@ -41,7 +41,7 @@ BeforeAll {
     $script:Long = @{ sleep = 5000 }
     $script:Fire = @{ steps = @($Ponder, $Long); child = $true }
     $script:Answer = @{ steps = @(@{ say = 'Here is the answer.' }) }
-    $script:Crash = @{ steps = @(); event = $false; result = $false; exit = 3 }
+    $script:Crash = @{ opening = $false; steps = @(); event = $false; result = $false; exit = 3 }
 
     # Each case is found by its text, so the text holds the id.
     function New-Case([string]$Id, [string]$Expect = 'ponder', [string]$Split = 'tune', [object[]]$Attempts = @($script:Fire), [string]$Text = "Invented request $Id.", [string]$Before = '') {
@@ -263,6 +263,31 @@ cp.spawn = (program, args, options) => (/powershell/i.test(program) ? spawn(proc
         $lab.Err | Should -Match 'could not be put in a job'
         @(Get-Seen $lab).Count | Should -Be $Seen
         if ($Code -eq 1) { (Get-Result $lab).cases.runs | Should -Be @('error', 'error') }
+        Get-Left $lab | Should -BeNullOrEmpty
+    }
+
+    It 'kills a program that holds the jobs and no longer answers <Silent>' -Skip:(-not $IsWindows) -ForEach @(
+        @{ Silent = 'hold'; Code = 2; Seen = 0; Why = 'could not be put in a job' }
+        @{ Silent = 'join'; Code = 2; Seen = 0; Why = 'could not be put in a job' }
+        @{ Silent = 'end'; Code = 1; Seen = 5; Why = 'holds its job stopped' }
+    ) {
+        $lab = New-Lab
+        Set-Cases $lab @(New-Case 'one' 'direct' 'tune' @($Answer))
+        Set-Preload $lab (@'
+const wait = setTimeout;
+global.setTimeout = (call, time, ...rest) => wait(call, time === 30000 ? 1500 : time, ...rest);
+const answers = `require('readline').createInterface({ input: process.stdin }).on('line', (line) => { if (!line.startsWith('SILENT')) console.log('ok'); });
+setInterval(() => {}, 1000);`;
+cp.spawn = (program, args, options) => (/powershell/i.test(program) ? spawn(process.execPath, ['-e', answers], options) : spawn(program, args, options));
+'@ -replace 'SILENT', $Silent)
+        Start-Runner $lab 'trigger.cjs' @('--arm', 'reminder', '--runs', '2')
+        $ended = $lab.Process.WaitForExit(20000)
+        if (-not $ended) { $lab.Process.Kill($true) }
+        Wait-Runner $lab
+        $ended | Should -BeTrue
+        $lab.Code | Should -Be $Code
+        $lab.Err | Should -Match $Why
+        @(Get-Seen $lab).Count | Should -Be $Seen
         Get-Left $lab | Should -BeNullOrEmpty
     }
 
@@ -501,6 +526,8 @@ Describe 'trigger test: a later run that stops everything' -ForEach @{ Rows = $S
     It 'stops when a run with no billing report <Name>' -ForEach @(
         @{ Name = 'times out after a reply'; Attempt = @{ late = $true; steps = @(@{ call = 'Skill'; input = @{ skill = 'ponder' } }, @{ sleep = 5000 }) } }
         @{ Name = 'times out before any reply'; Attempt = @{ steps = @(@{ sleep = 8000 }) } }
+        @{ Name = 'crashes after its opening message'; Attempt = @{ steps = @(); event = $false; result = $false; exit = 3 } }
+        @{ Name = 'ends in an error'; Attempt = @{ steps = @(); event = $false; exit = 1; result = @{ is_error = $true; subtype = 'error_during_execution' } } }
         @{ Name = 'has a result and no reply'; Attempt = @{ steps = @(); event = $false; result = @{ result = 'hi' } } }
     ) {
         $lab = New-Lab

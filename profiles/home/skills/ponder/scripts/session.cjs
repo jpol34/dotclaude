@@ -317,6 +317,8 @@ while ($line = [Console]::In.ReadLine()) {
 
 // It stays ready, because compiling takes longer than a session takes to start.
 let holder = null;
+// Longer than compiling takes, or ending several sessions at 5 seconds each.
+const HOLDER_WAIT = 30000;
 
 function openHolder() {
   if (holder) return holder;
@@ -330,13 +332,22 @@ function openHolder() {
     { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
   const waiting = [];
   let gone = false;
+  // A holder that hangs is killed, which ends every job it holds.
+  const limit = () => setTimeout(() => program.kill(), HOLDER_WAIT).unref();
   const own = holder = {
     count: 0,
-    close: () => program.stdin.end(),
+    close: () => {
+      program.stdin.end();
+      limit();
+    },
     // Settles with the answer, or with null when the program has stopped.
     ask: (request) => new Promise((resolve) => {
       if (gone) return resolve(null);
-      waiting.push(resolve);
+      const timer = limit();
+      waiting.push((answer) => {
+        clearTimeout(timer);
+        resolve(answer);
+      });
       program.stdin.write(`${request}\n`);
     }),
   };
@@ -481,12 +492,9 @@ class Runner {
         this.live.delete(end);
         for (const pipe of child.stdio) pipe?.destroy();
         if (!ending && code !== 0) stream.problem ??= `it ended with exit code ${code}`;
-        this.needBilling(stream, ending);
+        this.needBilling(stream);
         // Elsewhere only a session that is cut off is ended: an id proves nothing once its program is gone.
-        if ((WINDOWS || ending) && !await session.end() && !ending) {
-          stream.problem = NO_HOLDER;
-          this.needBilling(stream, true);
-        }
+        if ((WINDOWS || ending) && !await session.end() && !ending) stream.problem = NO_HOLDER;
         resolve(stream);
       };
       this.live.add(end);
@@ -537,10 +545,9 @@ class Runner {
   }
 
   // Stops the test when a run may have sent a request and gave no billing report. A request goes out after the opening
-  // message, and a run that is cut off can't show whether it was sent.
-  needBilling(stream, cut) {
-    const answered = stream.result && !stream.result.is_error;
-    if (!stream.billed && (stream.asked || answered || (cut && stream.init))) this.stop('a run gave no billing report, so credits can\'t be ruled out.');
+  // message, so only a run that ended before that message can't have sent one.
+  needBilling(stream) {
+    if (!stream.billed && (stream.init || stream.asked || stream.result)) this.stop('a run gave no billing report, so credits can\'t be ruled out.');
   }
 
   read(stream, line) {
