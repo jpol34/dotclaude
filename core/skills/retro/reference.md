@@ -47,8 +47,10 @@ or read the hook registration — without re-parsing the proposal's prose.
   stable description of the specific checkable condition in that file (a rule name, a heading, a
   line's content) — not the whole proposal text. The `<fact>` component is what keeps two
   different proposals that happen to touch the same file from colliding on one signature.
-  Example: `file:.claude/settings.json::hooks.PreToolUse[Bash]` or
-  `file:core/CLAUDE.md::Secrets section exists`. A rule in the House Rules list is
+  Example: `file:.claude/settings.json::hooks.PreToolUse[Bash]`. The path of a shared target
+  (`SKILL.md` step 1) starts with `~` or a drive, as in
+  `file:~/projects/dotclaude/core/CLAUDE.md::Secrets section exists`, because a later run in another
+  project reads it too. Two signatures match when their paths resolve to the same file. A rule in the House Rules list is
   `file:~/.claude/rules/house/rules.md::[<rule id>]`.
 - **Hook-event-based home** (a Claude Code hook in `settings.json`): `hook:<event>:<matcher>`,
   where `<event>` is the hook event name (`PreToolUse`, `PostToolUse`, `Stop`, etc.) and
@@ -68,7 +70,7 @@ or read the hook registration — without re-parsing the proposal's prose.
 | (new) | `pending` | Jordan approves a proposal (step 7). Fresh entry written: approved, not yet verified as applied. |
 | (new) | `declined` | Jordan declines a proposal (step 7). Fresh entry written. |
 | `pending` | `applied` | A later run's applied-check (step 1) reads the target and finds it now matches the proposal. |
-| `applied` | pruned | That same applied entry's recurrence-check (step 3) comes back clean this run — no recurrence of the fixed failure in the current transcript. One clean check is enough; the entry is removed from the log in step 7. |
+| `applied` | pruned | That same applied entry's recurrence-check (step 3) comes back clean this run — no recurrence of the fixed failure in the current transcript. One clean check is enough, from a session that did the kind of work the finding is about; the entry is removed from the log in step 7. |
 | `applied` | `pending` | A recurrence-check (step 3) finds the failure pattern came back in the current session. The fix didn't hold, so the entry re-enters the normal propose/approve/decline lifecycle rather than staying `applied` forever or being pruned silently. |
 | `pending` (post-recurrence) | `pending` or `declined` | When Jordan re-answers a proposal that originated from a step-3 recurrence reset, the *existing* entry is updated in place (same `id`), never a fresh one: re-approved stays/returns to `pending` (awaiting the next applied-check, same as a normal approval); re-declined moves to `declined` (same as a normal decline, see the row below for its eventual pruning). It's the same underlying issue resurfacing, not a new one, so it never gets a second `id`. |
 | `declined` | pruned | A later run's candidate generation (step 4) consults the entry once — matches a new candidate against it by signature, or by text comparison for a `null`-signature entry. Being consulted once is itself what makes it eligible; the entry is removed in step 7. |

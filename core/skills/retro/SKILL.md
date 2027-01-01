@@ -19,12 +19,13 @@ Jordan picks which ones to apply.
    every project, so act only on entries that match this session. An entry matches when either
    holds:
 
-   - its `project` field is this session's project, which is the folder the session started in: the
-     `cwd` of the first transcript entry that has one. The current working directory changes during a
-     session, so it doesn't count.
-   - its target is shared, so it applies in every project: a `hook:` signature, a `file:` signature
-     whose path is absolute or starts with `~`, or a `null` signature whose `home` is not in a repo
-     or a project's memory.
+   - its `project` field is the reviewed session's project, which is the folder that session started
+     in: the `cwd` of the first transcript entry that has one. The current working directory changes
+     during a session, so use it only when there is no transcript.
+   - its target is shared by every project: anything under `~/.claude`, the dotclaude repo, the
+     Workshop plugin or the House Rules list. Decide by what the target is, not by the signature's
+     form or the `home`; a file in any other repo belongs to that repo alone. Where the signature
+     names no file or hook (`null`, or a task id), judge from the `proposal` text.
 
    A relative path inside an entry's signature resolves against that entry's own `project` field,
    never against the current working directory. For every matching entry whose
@@ -35,13 +36,14 @@ Jordan picks which ones to apply.
    approach step 4 uses for decline-matching. Update status to `applied` where confirmed; leave
    `pending` entries as `pending` otherwise. If an entry's target file or path no longer exists at
    all (e.g. the project was deleted), mark that check `[assumed]`-unresolvable and leave the
-   entry's status unchanged rather than guessing. This step needs no transcript and runs even when
-   one doesn't exist yet.
+   entry's status unchanged rather than guessing. This step runs even when no transcript exists
+   yet.
 
 2. **Find the session.** If Jordan names one, use it. Otherwise use the current session. Transcripts
-   are JSONL files under `~/.claude/projects/<project>/*.jsonl`, where `<project>` is the folder
-   the session started in, with separators replaced by `-` (e.g. `C--Users-jorda-projects-strongbox`). The newest
-   file by modification time is usually the current or most recent session.
+   are JSONL files under `~/.claude/projects/<project>/*.jsonl`, where `<project>` is usually the
+   folder the session started in, with separators replaced by `-` (e.g.
+   `C--Users-jorda-projects-strongbox`). Given a session id, look for its file in every project folder.
+   Otherwise the newest file by modification time is usually the current or most recent session.
 
 3. **Read the transcript in parts.** Never read a transcript whole: they run to megabytes. Check
    its size first, then page through it with `Read` using `offset` and `limit`, or grep it for
@@ -56,7 +58,8 @@ Jordan picks which ones to apply.
    the original fix is proven insufficient, so the entry re-enters the normal
    propose/approve/decline lifecycle instead of sitting at `applied` forever or being pruned
    silently. An `applied` entry whose recurrence check comes back clean this run is marked ready
-   for pruning (removed from the log in step 7).
+   for pruning (removed from the log in step 7). A check is clean only when this session did the kind
+   of work the finding is about; otherwise it shows nothing and the entry stays.
 
 4. **Look for candidates in these categories.**
 
