@@ -194,58 +194,98 @@ function sessionEnv(folder, remind) {
 
 // Ends a session and all it started, and looks again until nothing is left: a program can start one more helper while its
 // tree is being read, and Windows then keeps that helper, sometimes frozen for good. An id alone names no process, because
-// Windows gives it out again, so each is known by its id and start time.
+// Windows gives it out again, so each is known by its id and start time. It reads one session a line, and answers each.
 const END_TREE = String.raw`
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-try {
-  $root = [uint32]$env:PONDER_END_ID
-  $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$env:PONDER_END_SINCE).LocalDateTime
-  $tree = New-Object Collections.ArrayList
-  $known = @{}
-  $stuck = @{}
-  do {
-    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Where-Object { $_.CreationDate })
-    $holder = @{}
-    foreach ($p in $all) { $holder[$p.ProcessId] = $p }
-    if (-not $tree.Count) {
-      $first = $holder[$root]
-      $born = if ($first -and $first.CreationDate -le $since) { $first.CreationDate } else { $since }
-      [void]$tree.Add(@{ Id = $root; Born = $born })
-    }
-    for ($i = 0; $i -lt $tree.Count; $i++) {
-      $parent = $tree[$i]
-      $now = $holder[$parent.Id]
-      foreach ($p in $all) {
-        if ($p.ParentProcessId -ne $parent.Id -or $p.CreationDate -lt $parent.Born) { continue }
-        if ($now -and $now.CreationDate -gt $parent.Born -and $p.CreationDate -ge $now.CreationDate) { continue }
-        $key = '{0} {1}' -f $p.ProcessId, $p.CreationDate.Ticks
-        if ($known[$key]) { continue }
-        $known[$key] = $true
-        [void]$tree.Add(@{ Id = $p.ProcessId; Born = $p.CreationDate })
+try { [void](Get-CimInstance Win32_Process -Property ProcessId) } catch { }
+while ($line = [Console]::In.ReadLine()) {
+  $number, $id, $start = $line -split ' '
+  try {
+    $root = [uint32]$id
+    $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$start).LocalDateTime
+    $tree = New-Object Collections.ArrayList
+    $known = @{}
+    $stuck = @{}
+    do {
+      $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate | Where-Object { $_.CreationDate })
+      $holder = @{}
+      foreach ($p in $all) { $holder[$p.ProcessId] = $p }
+      if (-not $tree.Count) {
+        $first = $holder[$root]
+        $born = if ($first -and $first.CreationDate -le $since) { $first.CreationDate } else { $since }
+        [void]$tree.Add(@{ Id = $root; Born = $born })
       }
-    }
-    $live = @($tree | Where-Object { $holder[$_.Id] -and $holder[$_.Id].CreationDate -eq $_.Born -and -not $stuck[$_.Id] })
-    foreach ($one in $live) {
-      try { $process = [Diagnostics.Process]::GetProcessById($one.Id) } catch { continue }
-      try {
-        # An open handle keeps the id from being given out again.
-        [void]$process.Handle
-        if ([Math]::Abs(($process.StartTime - $one.Born).TotalMilliseconds) -ge 1) { continue }
-        $process.Kill()
-        if (-not $process.WaitForExit(5000)) { throw 'it did not end' }
-      } catch {
-        if ($process.HasExited) { continue }
-        $stuck[$one.Id] = $true
-        [Console]::Error.WriteLine('Could not end process {0}: {1}' -f $one.Id, $_.Exception.Message)
+      for ($i = 0; $i -lt $tree.Count; $i++) {
+        $parent = $tree[$i]
+        $now = $holder[$parent.Id]
+        foreach ($p in $all) {
+          if ($p.ParentProcessId -ne $parent.Id -or $p.CreationDate -lt $parent.Born) { continue }
+          if ($now -and $now.CreationDate -gt $parent.Born -and $p.CreationDate -ge $now.CreationDate) { continue }
+          $key = '{0} {1}' -f $p.ProcessId, $p.CreationDate.Ticks
+          if ($known[$key]) { continue }
+          $known[$key] = $true
+          [void]$tree.Add(@{ Id = $p.ProcessId; Born = $p.CreationDate })
+        }
       }
-    }
-  } while ($live.Count)
-} catch {
-  [Console]::Error.WriteLine('Could not end all of a session: ' + $_.Exception.Message)
-  exit 1
+      $live = @($tree | Where-Object { $holder[$_.Id] -and $holder[$_.Id].CreationDate -eq $_.Born -and -not $stuck[$_.Id] })
+      foreach ($one in $live) {
+        try { $process = [Diagnostics.Process]::GetProcessById($one.Id) } catch { continue }
+        try {
+          # An open handle keeps the id from being given out again.
+          [void]$process.Handle
+          if ([Math]::Abs(($process.StartTime - $one.Born).TotalMilliseconds) -ge 1) { continue }
+          $process.Kill()
+          if (-not $process.WaitForExit(5000)) { throw 'it did not end' }
+        } catch {
+          if ($process.HasExited) { continue }
+          $stuck[$one.Id] = $true
+          [Console]::Error.WriteLine('Could not end process {0}: {1}' -f $one.Id, $_.Exception.Message)
+        }
+      }
+    } while ($live.Count)
+  } catch {
+    [Console]::Error.WriteLine('Could not end all of a session: ' + $_.Exception.Message)
+  }
+  [Console]::Out.WriteLine($number)
 }
 `;
+
+// The program that runs END_TREE. It stays ready, because a session goes on using the plan while one starts.
+let ender = null;
+
+function openEnder() {
+  if (!WINDOWS || ender) return;
+  const powershell = path.join(process.env.SystemRoot || 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const env = { ...process.env };
+  // PowerShell 7 puts its own modules on this path, and Windows PowerShell can't load them.
+  for (const name of Object.keys(env)) if (/^PSModulePath$/i.test(name)) delete env[name];
+  // It would otherwise write a module cache, into the current folder where the home folder is unusual.
+  env.PSModuleAnalysisCachePath = 'nul';
+  const child = spawn(powershell, ['-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(END_TREE, 'utf16le').toString('base64')],
+    { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const own = ender = { child, waiting: new Map(), count: 0 };
+  const gone = () => {
+    if (ender === own) ender = null;
+    if (own.waiting.size) process.stderr.write('The program that ends sessions stopped, so a helper may be left.\n');
+    for (const done of own.waiting.values()) done();
+  };
+  child.on('error', gone);
+  child.on('exit', gone);
+  child.stdin.on('error', () => { /* its exit tells */ });
+  let rest = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop();
+    for (const line of lines) own.waiting.get(Number(line))?.();
+  });
+}
+
+function closeEnder() {
+  ender?.child.stdin.end();
+  ender = null;
+}
 
 // Settles once the session's processes are gone. `since` is a time at which the session had started.
 function endTree(child, since) {
@@ -253,16 +293,16 @@ function endTree(child, since) {
     try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
     return Promise.resolve();
   }
-  const powershell = path.join(process.env.SystemRoot || 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe');
-  const env = { ...process.env, PONDER_END_ID: String(child.pid), PONDER_END_SINCE: String(since) };
-  // PowerShell 7 puts its own modules on this path, and Windows PowerShell can't load them.
-  for (const name of Object.keys(env)) if (/^PSModulePath$/i.test(name)) delete env[name];
+  openEnder();
+  const { waiting, child: program } = ender;
+  const number = ++ender.count;
   return new Promise((resolve) => {
-    const killer = spawn(powershell, ['-NoProfile', '-NonInteractive', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(END_TREE, 'utf16le').toString('base64')],
-      { env, stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
-    const done = () => { child.kill(); resolve(); };
-    killer.on('error', done);
-    killer.on('exit', done);
+    waiting.set(number, () => {
+      waiting.delete(number);
+      child.kill();
+      resolve();
+    });
+    program.stdin.write(`${number} ${child.pid} ${since}\n`);
   });
 }
 
@@ -273,6 +313,7 @@ class Runner {
     this.stopped = null;
     this.model = null;
     this.live = new Set();
+    openEnder();
     for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => this.stop('the test was interrupted.'));
   }
 
@@ -544,6 +585,7 @@ async function start(main) {
     process.exitCode = error instanceof Refusal ? 2 : 1;
     process.stderr.write(error instanceof Refusal ? `Not started: ${error.message}\n` : `${error.stack}\n`);
   }
+  closeEnder();
   if (![...closed].some((folder) => folder.cut)) return;
   // A hook of a session that was cut off can still write its log row, which brings the folder back.
   await new Promise((resolve) => setTimeout(resolve, 1000));
