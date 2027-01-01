@@ -32,7 +32,8 @@ const isPairReply = (reply) => ['A', 'B', 'tie'].includes(reply?.winner);
 const isExtrasReply = (reply) => Array.isArray(reply?.additions)
   && reply.additions.every((item) => typeof item?.what === 'string' && FLAGS.every((flag) => typeof item[flag] === 'boolean'));
 
-const withoutStretch = (answer) => answer.split('\n').filter((line) => !line.startsWith('Stretch:')).join('\n').trim();
+// Also drops a stretch line with formatting, and the gap one leaves: either would tell the judge which answer is ponder's.
+const withoutStretch = (answer) => answer.split('\n').filter((line) => !/^[\s>*_-]*Stretch:/.test(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
 const countWords = (text) => (text.match(/\S+/g) || []).length;
 const tag = (name, text) => `<${name}>\n${text}\n</${name}>`;
 

@@ -1,7 +1,7 @@
 // Stands in for claude.exe in the ponder tests. It reads the same options, runs the hooks in the settings file, prints
 // a stream shaped like Claude Code 2.1.358's and records what it was given in FAKE_DIR.
 // FAKE_DIR/plan.json is a list of { kind, match, attempts }: the first rule that fits decides, and its last attempt repeats.
-// An attempt: { steps, skills, plugins, tools, model, hooks: false, hookEnv, typed: true, late: true, event, result, exit, child: true | 'holds' }.
+// An attempt: { steps, skills, plugins, tools, model, hooks: false, hookEnv, typed: true, log: a row for ponder's log, late: true, event, result, exit, child: true | 'holds' }.
 // A step: { call, input, error } | { say } | { sleep } | { raw } | { event } | { swarm: ms }, which starts helpers all that time. `event` replaces fields of the usual
 // billing report, null removes one, and false gives no report at all.
 const fs = require('fs');
@@ -91,6 +91,7 @@ print({
 });
 runHooks('UserPromptSubmit', { prompt: text });
 if (text.startsWith('/ponder ') === false && attempt.typed) runHooks('UserPromptSubmit', { prompt: '/ponder x' });
+if (attempt.log) fs.appendFileSync(path.join(process.env.PONDER_DIR, 'log.jsonl'), `${JSON.stringify(attempt.log)}\n`);
 
 let billed = false;
 function bill(change = attempt.event) {

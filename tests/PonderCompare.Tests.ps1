@@ -6,6 +6,7 @@ BeforeDiscovery {
         @{ Name = 'a plain arm that lists the skill'; Part = @{ PlainRun = @(@{ skills = @('ponder'); steps = @(@{ say = 'flat bad answer' }) }) } }
         @{ Name = 'a plain arm that ran the skill'; Part = @{ PlainRun = @(@{ typed = $true; steps = @(@{ say = 'flat bad answer' }) }) } }
         @{ Name = 'a plain arm whose hook never logged'; Part = @{ PlainRun = @(@{ hooks = $false; steps = @(@{ say = 'flat bad answer' }) }) } }
+        @{ Name = 'a hook of another version'; Part = @{ PlainRun = @(@{ log = @{ event = 'message'; version = 'other' }; steps = @(@{ say = 'flat bad answer' }) }) } }
         @{ Name = 'a judge with a tool'; Part = @{ Pair = @(@{ tools = @('Read'); pick = 'deep bad' }) } }
         @{ Name = 'a judge with a plugin of the user'; Part = @{ Pair = @(@{ plugins = @(@{ name = 'frontend-design' }); pick = 'deep bad' }) } }
         @{ Name = 'a judge with ponder'; Part = @{ Pair = @(@{ skills = @('ponder'); pick = 'deep bad' }) } }
@@ -79,6 +80,16 @@ Describe 'comparison: verdicts and counts' {
         $row.verdicts -join ' ' | Should -Be $Verdicts
     }
 
+    It 'calls it a tie when a judge gives up on the reply format twice' {
+        $lab = New-Lab
+        $gaveUp = @{ result = @{ subtype = 'error_max_structured_output_retries'; is_error = $true }; exit = 1 }
+        Set-Tasks $lab @(New-Task 'gaveup' -Pair @(@{ pick = 'deep gaveup' }, $gaveUp, $gaveUp))
+        Invoke-Compare $lab
+        $row = Get-Task (Get-Result $lab) 'gaveup'
+        $row.outcome | Should -Be 'tie'
+        $row.verdicts -join ' ' | Should -Be 'ponder unreadable'
+    }
+
     It 'gives the hand-computed counts' {
         $Lab.Code | Should -Be 0
         $Result.kind, $Result.scope, $Result.model | Should -Be @('compare', 'full', 'claude-test-1')
@@ -144,6 +155,22 @@ Describe 'comparison: what the judges see' {
             $text | Should -Not -Match 'Stretch:|ponder|plain arm|reminder|skill'
         }
         @($Pairs | Where-Object { $_.IndexOf('deep bed') -lt $_.IndexOf('flat bed') }).Count | Should -Be 1
+    }
+
+    It 'the pair judge sees no trace of a stretch line written as <Line>' -ForEach @(
+        @{ Line = '**Stretch:** a chart, because it saves time.' }
+        @{ Line = '- Stretch: a chart, because it saves time.' }
+        @{ Line = '  Stretch: a chart, because it saves time.' }
+    ) {
+        $lab = New-Lab
+        Set-Tasks $lab @(New-Task 'bed' -PonderRun @(Say "deep bed first`n`n$Line`n`ndeep bed last"))
+        Invoke-Compare $lab
+        $seen = @(Get-Seen $lab 'pair' | ForEach-Object { ConvertFrom-Bytes $_.input })
+        $seen.Count | Should -Be 2
+        foreach ($text in $seen) {
+            $text | Should -Match "deep bed first`n`ndeep bed last"
+            $text | Should -Not -Match 'Stretch'
+        }
     }
 
     It 'the additions judge sees each full answer, with its stretch line' {
