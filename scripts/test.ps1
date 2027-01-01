@@ -4,39 +4,51 @@ Runs test files, each in its own PowerShell, two at a time, and exits with the n
 .DESCRIPTION
 The main checkout is live, so started there it tests the checked-out commit in the worktree beside it named gate.
 .PARAMETER Path
-The test files to run, relative to the repo. Without any it runs them all.
+The test files to run, relative to the repo.
+.PARAMETER All
+Runs every test file: the full check.
 .PARAMETER Workers
 How many files run at once. With four, the tests that start many programs miss their time limits.
 #>
 param(
     [Parameter(Position = 0, ValueFromRemainingArguments)][string[]]$Path,
+    [switch]$All,
     [int]$Workers = 2
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+if ([bool]$Path -eq [bool]$All) { throw 'Name the test files to run, or use -All.' }
+
 $root = Split-Path $PSScriptRoot
 $own, $shared = git -C $root rev-parse --path-format=absolute --git-dir --git-common-dir
+if ($LASTEXITCODE) { throw "$root is not a git checkout." }
 if ($own -eq $shared) {
-    $commit = git -C $root rev-parse HEAD
+    $commit = git -C $root rev-parse --verify HEAD
+    if ($LASTEXITCODE) { throw "$root has no commit to test." }
     $tree = "$root-wt/gate"
     if (Test-Path $tree) {
-        if (git -C $tree status --porcelain) { throw "$tree has changes of its own, so it can't stand for a commit." }
+        $changes = git -C $tree status --porcelain
+        if ($LASTEXITCODE) { throw "$tree is not a worktree." }
+        if ($changes) { throw "$tree has changes of its own, so it can't stand for a commit." }
         git -C $tree checkout --quiet --detach $commit
-    } else { git -C $root worktree add --quiet --detach $tree $commit }
+    } else {
+        # Forced, because git still lists a worktree whose folder was deleted by hand.
+        git -C $root worktree add --quiet --force --detach $tree $commit
+    }
     if ($LASTEXITCODE) { throw "$tree could not be put at $commit." }
     Write-Output "Testing $commit in $tree"
-    & pwsh -NoProfile -File "$tree/scripts/test.ps1" -Workers $Workers @Path
+    & pwsh -NoProfile -File "$tree/scripts/test.ps1" -Workers $Workers -All:$All @Path
     exit $LASTEXITCODE
 }
 # The slowest files start first, so none is left running alone at the end.
 $slow = 'PonderTrigger', 'PonderCompare', 'Hooks', 'Scrub', 'ClaimCheck'
-$all = Get-ChildItem (Join-Path $root 'tests') -Filter '*.Tests.ps1'
+$tests = Get-ChildItem (Join-Path $root 'tests') -Filter '*.Tests.ps1'
 $asked = @($Path | Where-Object { $_ -like '*.Tests.ps1' } | ForEach-Object { Split-Path $_ -Leaf })
-$unknown = @($asked | Where-Object { $_ -notin $all.Name })
+$unknown = @($asked | Where-Object { $_ -notin $tests.Name })
 if ($unknown) { throw "No such test file: $($unknown -join ', ')" }
-if ($Path -and -not $asked) { throw 'None of the paths is a test file.' }
-$files = @($all | Where-Object { -not $asked -or $_.Name -in $asked } | Sort-Object {
+if (-not $All -and -not $asked) { throw 'None of the paths is a test file.' }
+$files = @($tests | Where-Object { $All -or $_.Name -in $asked } | Sort-Object {
     $place = $slow.IndexOf($_.Name.Split('.')[0])
     $place -lt 0 ? $slow.Count : $place
 }, Name)

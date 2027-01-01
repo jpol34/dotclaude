@@ -12,7 +12,7 @@ through the `/dotclaude` skill.
 | `profiles/<home\|work\|lapis>/` | Profile additions with the same layout; a profile item wins over a core item of the same name. `profile.json` lists core items to leave out and files to borrow from another profile |
 | `requirements.json` | Minimum Claude Code version for frontmatter fields, settings paths and hook events |
 | `scripts/` | `dotclaude.ps1` and the PowerShell module it loads; `lapis.sh` installs and updates the Lapis |
-| `tests/` | Pester tests; `scripts/test.ps1` runs them all |
+| `tests/` | Pester tests; `scripts/test.ps1 -All` runs them all |
 
 ## What install does
 

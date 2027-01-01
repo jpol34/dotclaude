@@ -7,6 +7,6 @@
     "testFiles": "pwsh -NoProfile -File scripts/test.ps1 {files}",
     "typecheck": "none",
     "guard": "pwsh -NoProfile -File scripts/dotclaude.ps1 scrub -Range main..HEAD",
-    "gate": "pwsh -NoProfile -File scripts/test.ps1"
+    "gate": "pwsh -NoProfile -File scripts/test.ps1 -All"
   }
 }

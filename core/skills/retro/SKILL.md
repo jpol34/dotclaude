@@ -22,8 +22,9 @@ Jordan picks which ones to apply.
    - its `project` field is the reviewed session's project, which is the folder that session started
      in: the `cwd` of the first transcript entry that has one. The current working directory changes
      during a session, so use it only when there is no transcript.
-   - its target is shared by every project: anything under `~/.claude`, the dotclaude repo, the
-     Workshop plugin or the House Rules list. Decide by what the target is, not by the signature's
+   - its target is shared by every project: anything under `~/.claude` except a
+     project's folder in `~/.claude/projects`, the dotclaude repo, the Workshop plugin or the House
+     Rules list. Decide by what the target is, not by the signature's
      form or the `home`; a file in any other repo belongs to that repo alone. Where the signature
      names no file or hook (`null`, or a task id), judge from the `proposal` text.
 
