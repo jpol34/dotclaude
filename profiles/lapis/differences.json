@@ -1,0 +1,29 @@
+{
+  "servers": {
+    "kraken": "Runs as a Linux program without an API key, because no Strongbox name is known for one. Prices and paper trading work; the tools that read the account do not."
+  },
+  "plugins": {
+    "agents-observe@agents-observe": "Its start asks for Docker whatever its settings say, and there is no Docker. Without it the dashboard needs a server of its own that runs all the time."
+  },
+  "skills": {
+    "pi5": "Reaches the Pi only through a checkout of kowl, and this machine has neither that nor a route and a key to the Pi.",
+    "record": "Records the screen with Windows functions and gdigrab, which Linux does not have.",
+    "ss": "Reads the Windows clipboard."
+  },
+  "hooks": {
+    "mcp-browser-reaper.ps1": "Finds left-over browsers through a Windows interface.",
+    "guard-check.sh": "Only here: tells a session when a guard cannot start, for example because pwsh is missing."
+  },
+  "agents": {},
+  "commands": {},
+  "settings": {
+    "env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "The number fits the PC. Here the formula with RAM_GB: 8 in CLAUDE.md applies.",
+    "env.WORKSHOP_RAM_GB": "The number fits the PC. Here Workshop reads the memory from CLAUDE.md.",
+    "permissions": "Each machine keeps permission settings of its own: auto mode on the PC, and here whatever starts a session chooses.",
+    "autoMode": "Belongs to auto mode, which this machine does not start in.",
+    "skipDangerousModePermissionPrompt": "Only here: background sessions may skip permission prompts only when this is in the user's settings.",
+    "remoteControlAtStartup": "The service phone.service runs remote control here.",
+    "extraKnownMarketplaces.agents-observe": "The plugin is not installed here.",
+    "extraKnownMarketplaces.workshop": "The same plugin from a folder of this machine, which lapis.sh fills."
+  }
+}
