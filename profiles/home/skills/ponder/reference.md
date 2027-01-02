@@ -75,6 +75,8 @@ The change is made to the released version, in the dotclaude repo (`<repo>` belo
    | `profiles/home/skills/ponder/reference.md` | Delete. It describes only the log, the tests and this switch |
    | `profiles/home/settings.json` | Remove the whole `hooks` key. The core hooks then come from `core/settings.json` again |
    | `profiles/home/hooks/ponder.cjs` | Delete |
+   | `profiles/lapis/profile.json` | Remove `profiles/home/hooks/ponder.cjs` from `borrow`. The skill stays borrowed |
+   | `profiles/lapis/settings.json` | Remove each hook that runs `ponder.cjs`. The others stay |
    | `profiles/home/skills/ponder/scripts/trigger.cjs` | Delete |
    | `profiles/home/skills/ponder/scripts/compare.cjs` | Delete |
    | `profiles/home/skills/ponder/scripts/session.cjs` | Delete. Only the two scripts above use it |
@@ -94,7 +96,7 @@ The change is made to the released version, in the dotclaude repo (`<repo>` belo
    the branch and repeat steps 3 and 4 first.
 6. **Push.** `git push origin main`.
 7. **Apply.** In the main clone, run `pwsh <repo>/scripts/dotclaude.ps1 apply`. It removes the installed hook and its
-   settings. The data folder stays.
+   settings. The data folder stays. Then run `bash <repo>/scripts/lapis.sh`, which does the same on the Lapis.
 8. **Check.** `~/.claude/settings.json` names `ponder.cjs` nowhere and still holds every hook command in
    `core/settings.json`. In a new session, typing `/ponder` with a request works, and an open-ended message without it
    doesn't start ponder.

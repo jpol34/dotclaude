@@ -9,9 +9,9 @@ through the `/dotclaude` skill.
 | Path | Contents |
 |---|---|
 | `core/` | Shared by every machine: `skills/`, `agents/`, `commands/`, `hooks/`, `CLAUDE.md`, `settings.json`, `mcp.json` |
-| `profiles/<home\|work\|lapis>/` | Profile additions with the same layout; a profile item wins over a core item of the same name. `profile.json` lists core items to leave out and files to borrow from another profile |
+| `profiles/<home\|work\|lapis>/` | Profile additions with the same layout; a profile item wins over a core item of the same name. `profile.json` lists core items to leave out, and the skills and files to borrow from another profile |
 | `requirements.json` | Minimum Claude Code version for frontmatter fields, settings paths and hook events |
-| `scripts/` | `dotclaude.ps1` and the PowerShell module it loads; `lapis.sh` installs and updates the Lapis |
+| `scripts/` | `dotclaude.ps1` and the PowerShell module it loads; `lapis.sh` installs and updates the Lapis, and `lapis-task.ps1` runs it each day |
 | `tests/` | Pester tests; `scripts/test.ps1 -All` runs them all |
 
 ## What install does
@@ -29,14 +29,30 @@ nothing; `apply` refuses while a conflict is unresolved. The `/dotclaude` skill 
 
 ## The Lapis
 
-`bash scripts/lapis.sh`, in Git Bash on the PC, brings the Lapis (Linux, always on) to the state of `main` on GitHub. It
-copies the House Rules from the PC without the quotes under them, pulls the clone in `~/projects/dotclaude` there, runs `apply` and checks that
-every guard refuses. `pwsh` comes from Nix. The first run also needs
-`-Resolve '{"claudemd:CLAUDE.md":"repo"}'`, because the device has a CLAUDE.md of its own.
+The Lapis is a Linux device that is always on, and Claude Code there has what the PC has. What differs, each with its
+reason, is in `profiles/lapis/differences.json`; `tests/LapisParity.Tests.ps1` fails on a difference that the list does not
+explain and on an entry that no longer differs.
 
-Left out there: the `ss` and `record` skills and the browser reaper hook (Windows programs only), the `name` and `pi5`
-skills (their tools are on the PC), and the MCP servers that need Strongbox, WSL or a browser sign-in. When a guard
-cannot start, the `guard-check.sh` hook tells the session. The scrub has no quotes to check there, so it refuses every push from
+`bash scripts/lapis.sh`, in Git Bash on the PC, brings it up to date:
+
+- From the PC it sends the House Rules without the quotes under them, Workshop's `live` branch, and the keys that the
+  servers of the `lapis` profile name. A key goes through one pipe from the PC's Strongbox vault to the vault there.
+- On the device it pulls `main` from GitHub into `~/projects/dotclaude`, installs the programs that Nix does not have, runs
+  `apply` and checks every guard, key and server. A part that fails does not stop the others.
+- It ends with 0 when all is well, with 1 when something has to be repaired, and with 75 when trying again later is enough:
+  the Lapis is away, or another run is going there. A run started by hand on the device has no time limit and blocks
+  the others while it lasts.
+- `~/.local/state/dotclaude-setup.json` on the device holds the time of the last good run and the last error. jordanbot's
+  healer reads it and reports 7 days without a good run.
+
+`scripts/lapis-task.ps1` installs a Windows task that runs it at sign-in and once a day, hidden, and each hour again while
+the Lapis is away; `-Remove` takes the task away. Its log is `%LOCALAPPDATA%\dotclaude\lapis.log`.
+
+Servers with a browser sign-in need Jordan once. The run names each of them with the command for the PC:
+`ssh -t lapis "bash -lc 'claude mcp login <name> --no-browser'"`.
+
+On a device with a CLAUDE.md of its own the first run also needs `-Resolve '{"claudemd:CLAUDE.md":"repo"}'`. When a guard cannot
+start, the `guard-check.sh` hook tells the session. The scrub has no quotes to check there, so it refuses every push from
 the device.
 
 ## Machine-only files
