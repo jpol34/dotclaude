@@ -69,7 +69,10 @@
       "-s",
       "market,account,paper"
     ],
-    "env": {}
+    "env": {
+      "KRAKEN_API_KEY": "{{strongbox:kraken-api-key}}",
+      "KRAKEN_API_SECRET": "{{strongbox:kraken-api-secret}}"
+    }
   },
   "google-vision": {
     "type": "stdio",

@@ -1,7 +1,5 @@
 {
-  "servers": {
-    "kraken": "Runs as a Linux program without an API key, because no Strongbox name is known for one. Prices and paper trading work; the tools that read the account do not."
-  },
+  "servers": {},
   "plugins": {
     "agents-observe@agents-observe": "Its start asks for Docker whatever its settings say, and there is no Docker. Without it the dashboard needs a server of its own that runs all the time."
   },

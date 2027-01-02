@@ -16,8 +16,8 @@ storage, USB-C ports and GPIO; the computer attached over KVM; or an external mo
   above. jordanbot, its Postgres and up to two jobs use the same memory.
 - MCP servers, the same as on the PC: a browser without a window (`playwright`), hosting and code (`railway`,
   `cloudflare`, `github`; `gh` is signed in too), domains (`godaddy`), GPUs (`runpod`), making and reading images (`fal`,
-  `google-vision`), phone agents (`retellai-mcp-server`), market prices and paper trading (`kraken`), and Jordan's live
-  assistant with its activity, approvals and memory (`jordanbot`).
+  `google-vision`), phone agents (`retellai-mcp-server`), market prices, Jordan's balances and paper trading (`kraken`),
+  and Jordan's live assistant with its activity, approvals and memory (`jordanbot`).
 - What the PC has and this machine lacks, each with its reason: `~/projects/dotclaude/profiles/lapis/differences.json`.
 - When nobody can answer, leave a step that costs money, such as a `fal` generation or a `runpod` pod, undone and say so in
   the last message.

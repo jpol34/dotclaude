@@ -153,11 +153,12 @@ Describe 'the lapis profile' {
         $Mcp.playwright.Definition.args | Should -Contain '--headless'
         $Mcp.kraken.Definition.command | Should -Be '/home/lapis/.local/bin/kraken'
         $Mcp.kraken.Definition.args | Should -Be @('mcp', '-s', 'market,account,paper')
+        $Mcp.kraken.Definition.env['KRAKEN_API_SECRET'] | Should -Be '{{strongbox:kraken-api-secret}}'
     }
 
     It 'takes each key from Strongbox, and reaches every server on the web as the laptop does' {
         $names = @($Mcp.Values | ForEach-Object { Get-McpPlaceholderNames $_.Definition }) | Sort-Object
-        $names | Should -Be (@('FAL_API_KEY', 'GOOGLE_VISION_API_KEY', 'mcp.github.token', 'retell-personal-mcp-key') | Sort-Object)
+        $names | Should -Be (@('FAL_API_KEY', 'GOOGLE_VISION_API_KEY', 'kraken-api-key', 'kraken-api-secret', 'mcp.github.token', 'retell-personal-mcp-key') | Sort-Object)
         $pc = Get-McpTemplates -Repo $RepoRoot -Profile home
         foreach ($name in $pc.Keys) {
             if ($pc[$name].Definition['type'] -ne 'http') { continue }
@@ -172,7 +173,7 @@ Describe 'the lapis profile' {
         foreach ($kind in $differences.Keys) {
             foreach ($name in $differences[$kind].Keys) { $differences[$kind][$name] | Should -Match '\w{2,} .*\.$' -Because "$kind, $name" }
         }
-        @($differences.servers.Keys) | Should -Be @('kraken')
+        $differences.servers.Count | Should -Be 0
         @($differences.plugins.Keys) | Should -Be @('agents-observe@agents-observe')
         $skills = { param($profile) @(Get-Items $RepoRoot $profile | Where-Object Kind -eq 'skill' | ForEach-Object Id) }
         $own = & $skills lapis
