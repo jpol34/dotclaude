@@ -186,6 +186,7 @@ Describe 'scripts/lapis.sh on the PC' {
     BeforeEach {
         # A stand-in for ssh: it runs a command in a folder that plays the device, and keeps what the last step gets.
         $script:Root = Join-Path $TestDrive (& $NewId)
+        $script:Mark = & $NewId
         $script:Pc = Join-Path $Root 'pc'
         $script:Device = Join-Path $Root 'device'
         $script:Bin = Join-Path $Root 'bin'
@@ -195,12 +196,42 @@ Describe 'scripts/lapis.sh on the PC' {
         Write-TestFile (Join-Path $Bin 'ssh') @"
 #!/usr/bin/env bash
 cmd="`${@: -1}"
+printf '%s\n' "`$*" >>'$(& $unix $Root)/calls'
+if env | grep -q '$($Mark.Insert(1, '[').Insert(3, ']'))'; then echo 'environment of ssh' >>'$(& $unix $Root)/found-ssh'; fi
+for name in `$(cat '$(& $unix $Root)/drop' 2>/dev/null); do
+  case "`$cmd" in *set*"`$name"*) head -c 3 >/dev/null; exit 255 ;; esac
+done
 case "`$cmd" in
-  'bash -ls'*) printf '%s' "`$cmd" >'$(& $unix $Root)/args'; cat >'$(& $unix $Root)/stdin' ;;
+  'bash -ls'*) printf '%s' "`$cmd" >'$(& $unix $Root)/args'; cat >'$(& $unix $Root)/stdin'; [ ! -e '$(& $unix $Root)/stuck' ] ;;
   *) export HOME='$(& $unix $Device)'; cd "`$HOME" && bash -c "`$cmd" ;;
 esac
 "@
         if (-not $IsWindows) { & chmod +x (Join-Path $Bin 'ssh') }
+        foreach ($step in 'Register-StrongboxVault', 'Install-StrongboxModule') {
+            Write-TestFile (Join-Path $Device "strongbox/$step.ps1") "Add-Content -LiteralPath '$Root/steps' -Value $step`n"
+        }
+        # Git for Windows turns line ends on a checkout, which Linux does not.
+        Write-TestFile (Join-Path $Device '.gitconfig') "[core]`n`tautocrlf = false`n"
+        $script:Workshop = Join-Path $Pc 'projects/workshop'
+        & git init -q -b main $Workshop
+        & git -C $Workshop config core.autocrlf false
+        & git -C $Workshop config commit.gpgsign false
+        & git -C $Workshop config user.name t
+        & git -C $Workshop config user.email t@example.com
+        # Commits on the PC's `live`, which like the real one is not the branch that is checked out.
+        $script:SaveLive = {
+            param([string]$Text)
+            & git -C $Workshop checkout -q -B live
+            Write-TestFile (Join-Path $Workshop 'plugin/bin/canvas') "#!/usr/bin/env bash`necho $Text`n"
+            & git -C $Workshop add plugin
+            & git -C $Workshop update-index --chmod=+x plugin/bin/canvas
+            & git -C $Workshop commit -q -m $Text
+            & git -C $Workshop checkout -q -B main
+            & git -C $Workshop rev-parse live
+        }
+        $script:Live = & $SaveLive one
+        $script:Copy = Join-Path $Device 'projects/workshop-live'
+        $script:CopyCanvas = Join-Path $Copy 'plugin/bin/canvas'
         & git init -q -b main $House
         & git -C $House config core.autocrlf false
         $script:SaveList = {
@@ -249,5 +280,254 @@ esac
         $r.Code | Should -Not -Be 0
         $r.Out | Should -Match 'uncommitted edit'
         Join-Path $Root 'stdin' | Should -Not -Exist
+    }
+    It 'makes the copy of Workshop on the first run and updates its checkout after a commit' {
+        $r = & $Run
+        $r.Code | Should -Be 0 -Because $r.Out
+        & git -C $Copy rev-parse HEAD | Should -Be $Live
+        & git -C $Copy branch --show-current | Should -Be 'live'
+        & git -C $Copy config receive.denyCurrentBranch | Should -Be 'updateInstead'
+        [IO.File]::ReadAllText($CopyCanvas) | Should -Be "#!/usr/bin/env bash`necho one`n"
+
+        $next = & $SaveLive two
+        $r = & $Run
+        $r.Code | Should -Be 0 -Because $r.Out
+        & git -C $Copy rev-parse HEAD | Should -Be $next
+        [IO.File]::ReadAllText($CopyCanvas) | Should -Be "#!/usr/bin/env bash`necho two`n"
+        & git -C $Copy status --porcelain | Should -BeNullOrEmpty
+    }
+
+    It 'changes nothing in the copy of Workshop when there is nothing new' {
+        (& $Run).Code | Should -Be 0
+        $state = { (Get-Item $CopyCanvas).LastWriteTimeUtc.Ticks; Get-Content (Join-Path $Copy '.git/logs/HEAD'); Get-Content (Join-Path $Copy '.git/config') }
+        $before = & $state
+        $r = & $Run
+        $r.Code | Should -Be 0 -Because $r.Out
+        & $state | Should -Be $before
+    }
+
+    It 'ends with an error that names local changes in the copy, <Name>, and leaves them' -ForEach @(
+        @{ Name = 'with a new commit to send'; New = $true }
+        @{ Name = 'with nothing new to send'; New = $false }
+    ) {
+        (& $Run).Code | Should -Be 0
+        Write-TestFile $CopyCanvas "edited there`n"
+        if ($New) { & $SaveLive two | Out-Null }
+        Remove-Item (Join-Path $Root 'stdin')
+        $r = & $Run
+        $r.Code | Should -Not -Be 0
+        $r.Out | Should -Match 'local changes'
+        $r.Out | Should -Match 'plugin/bin/canvas'
+        [IO.File]::ReadAllText($CopyCanvas) | Should -Be "edited there`n"
+        & git -C $Copy rev-parse HEAD | Should -Be $Live
+        Join-Path $Root 'stdin' | Should -Exist
+    }
+
+    It 'updates the device and then ends with an error when Workshop cannot be sent: <Name>' -ForEach @(
+        @{ Name = 'the push fails'; Break = { Write-TestFile (Join-Path $Copy '.git/hooks/pre-receive') "#!/bin/sh`nexit 1`n"; if (-not $IsWindows) { & chmod +x (Join-Path $Copy '.git/hooks/pre-receive') } } }
+        @{ Name = 'the copy has a commit of its own'; Break = { & git -C $Copy -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m own } }
+        @{ Name = 'the copy is on another branch'; Break = { & git -C $Copy checkout -q -b other } }
+        @{ Name = 'the PC has no Workshop'; Break = { Rename-Item $Workshop 'gone' } }
+    ) {
+        (& $Run).Code | Should -Be 0
+        & $SaveLive two | Out-Null
+        & $Break
+        Remove-Item (Join-Path $Root 'stdin')
+        $r = & $Run
+        $r.Code | Should -Not -Be 0
+        $r.Out | Should -Match 'Workshop was not sent'
+        Join-Path $Root 'stdin' | Should -Exist
+    }
+
+    Context 'with keys to send' {
+        BeforeEach {
+            # A copy of the repo whose profiles name made-up keys.
+            $script:KeyRepo = Join-Path $Root 'repo'
+            New-Item -ItemType Directory -Path (Join-Path $KeyRepo 'scripts') -Force | Out-Null
+            foreach ($part in 'lapis.sh', 'Dotclaude.psm1', 'lib') { Copy-Item (Join-Path $RepoRoot 'scripts' $part) (Join-Path $KeyRepo 'scripts') -Recurse }
+            $script:KeyScript = (Join-Path $KeyRepo 'scripts/lapis.sh').Replace('\', '/')
+            $script:SetNames = {
+                param([string]$Profile, [string[]]$Names)
+                $servers = [ordered]@{}
+                foreach ($n in $Names) { $servers["server$($servers.Count)"] = @{ type = 'http'; url = 'https://example.com'; headers = @{ Authorization = "Bearer {{strongbox:$n}}" } } }
+                Write-TestFile (Join-Path $KeyRepo "profiles/$Profile/mcp.json") (ConvertTo-Json $servers -Depth 9)
+            }
+
+            # The two sides run at the same time, so each writes files of its own.
+            # Both vaults are folders with a file for each key. In a vault `made-up-key` stands as $Mark, which no other
+            # process on this machine holds, and the stand-ins look for it while a value is on its way.
+            $script:Temp = Join-Path $Root 'tmp'
+            $script:PcVault = Join-Path $Root 'pc-vault'
+            $script:DeviceVault = Join-Path $Root 'device-vault'
+            New-Item -ItemType Directory -Path $Temp, $PcVault, $DeviceVault | Out-Null
+            $script:SetKey = { param([string]$Vault, [string]$Name, [string]$Value) [IO.File]::WriteAllText((Join-Path $Vault $Name), $Value.Replace('made-up-key', $Mark), [Text.UTF8Encoding]::new($false)) }
+            $script:GetKey = { param([string]$Name) $f = Join-Path $DeviceVault $Name; if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllText($f).Replace($Mark, 'made-up-key') } }
+            Write-TestFile (Join-Path $Root 'look.ps1') @"
+param([string]`$Side)
+`$mark = '$($Mark.Insert(1, '[').Insert(3, ']'))'
+`$commands = if (`$IsWindows) { (Get-CimInstance Win32_Process).CommandLine } else { & ps -eww -o args }
+if (`$commands -match `$mark) { Add-Content "$Root/found-`$Side" "process list, `$Side" }
+if ((Get-ChildItem env:).Value -match `$mark) { Add-Content "$Root/found-`$Side" "environment, `$Side" }
+if (Get-ChildItem '$Temp' -Recurse -File -Force | Where-Object { [IO.StreamReader]::new([IO.File]::Open(`$_.FullName, 'Open', 'Read', 'ReadWrite')).ReadToEnd() -match `$mark }) { Add-Content "$Root/found-`$Side" "temporary folder, `$Side" }
+Add-Content "$Root/looked-`$Side" looked
+"@
+            Write-TestFile (Join-Path $Pc 'projects/strongbox/bin/strongbox.ps1') @"
+`$ErrorActionPreference = 'Stop'
+& '$Root/look.ps1' pc
+if (`$args[0] -cne 'get' -or `$args[2] -cne '--real') { throw 'Refusing to reveal.' }
+if (Test-Path '$Root/locked') { throw 'The vault is locked.' }
+`$file = Join-Path '$PcVault' `$args[1]
+if (-not (Test-Path -LiteralPath `$file)) { [Console]::Error.WriteLine('Strongbox: missing or unreadable secret.'); throw 'missing' }
+`$value = [IO.File]::ReadAllText(`$file)
+if (`$value -match 'unreadable') { Write-Host `$value; Write-Warning `$value; [Console]::Error.WriteLine(`$value); throw "Cannot read `$value" }
+`$value
+"@
+            # Like the real one it drops line breaks at the end of its input and refuses an empty value.
+            Write-TestFile (Join-Path $Device 'strongbox/bin/strongbox.ps1') @"
+`$ErrorActionPreference = 'Stop'
+if (`$args[0] -cne 'set' -or `$args[2] -cne '-') { throw 'Usage' }
+Add-Content '$Root/steps' "set `$(`$args[1])"
+`$all = [IO.MemoryStream]::new()
+[Console]::OpenStandardInput().CopyTo(`$all)
+`$value = [Text.Encoding]::UTF8.GetString(`$all.ToArray()).TrimEnd("``r", "``n")
+& '$Root/look.ps1' device
+if (-not `$value) { throw 'Usage' }
+if (`$value -match 'unwritable') { Write-Host `$value; [Console]::Error.WriteLine(`$value); throw "Cannot store `$value" }
+[IO.File]::WriteAllText((Join-Path '$DeviceVault' `$args[1]), `$value, [Text.UTF8Encoding]::new(`$false))
+"Set '`$(`$args[1])'."
+"@
+            $script:RunKeys = {
+                param([switch]$Trace)
+                $old = @{}
+                foreach ($v in 'TEMP', 'TMP', 'TMPDIR') { $old[$v] = [Environment]::GetEnvironmentVariable($v); [Environment]::SetEnvironmentVariable($v, $Temp) }
+                try { Invoke-Bash (@(if ($Trace) { '-x' }) + $KeyScript) $Pc $Bin }
+                finally { foreach ($v in $old.Keys) { [Environment]::SetEnvironmentVariable($v, $old[$v]) } }
+            }
+            $script:Steps = { @(Get-Content (Join-Path $Root 'steps')) }
+            $script:AssertUnseen = {
+                param($Result)
+                $Result.Out | Should -Not -Match $Mark
+                Get-Content (Join-Path $Root 'found-*') -ErrorAction Ignore | Should -BeNullOrEmpty
+                Get-ChildItem $Root -Recurse -File -Force | Where-Object { $_.DirectoryName -notin $PcVault, $DeviceVault } |
+                    Where-Object { [IO.File]::ReadAllText($_.FullName) -match $Mark } | Should -BeNullOrEmpty
+            }
+        }
+
+        It 'sends the keys that the lapis profile names, and nothing shows them on the way' {
+            & $SetNames lapis 'owl.key', 'teal.key', 'owl.key'
+            & $SetNames home 'home.key'
+            foreach ($n in 'owl.key', 'teal.key', 'home.key', 'spare.key') { & $SetKey $PcVault $n "made-up-key of $n" }
+            $r = & $RunKeys -Trace
+            $r.Code | Should -Be 0 -Because $r.Out
+            & $GetKey 'owl.key' | Should -BeExactly 'made-up-key of owl.key'
+            & $GetKey 'teal.key' | Should -BeExactly 'made-up-key of teal.key'
+            (Get-ChildItem $DeviceVault).Name | Should -Be @('owl.key', 'teal.key')
+            & $Steps | Should -Be @('Register-StrongboxVault', 'Install-StrongboxModule', 'set owl.key', 'set teal.key')
+            Get-Content (Join-Path $Root 'calls') -Raw | Should -Not -Match 'home\.key|spare\.key'
+            Get-Content (Join-Path $Root 'calls') -Tail 1 | Should -BeLike '*bash -ls --*'
+            # The search itself ran on both sides, while each value was on its way.
+            foreach ($side in 'pc', 'device') { @(Get-Content (Join-Path $Root "looked-$side")).Count | Should -Be 2 }
+            & $AssertUnseen $r
+        }
+
+        It 'brings a value over byte for byte' {
+            $values = [ordered]@{
+                quotes    = 'made-up-key ''single'' "double" `tick`'
+                shell     = 'made-up-key $HOME $(id) \n \\ %s !x *'
+                letters   = "made-up-key $([char]0xfc)$([char]0x6f22)$([char]::ConvertFromUtf32(0x1f989))"
+                lines     = "made-up-key one`ntwo`r`nthree"
+                spaces    = " `t--made-up-key "
+                'odd $n'' x' = 'made-up-key under an odd name'
+            }
+            foreach ($n in $values.Keys) { & $SetKey $PcVault $n $values[$n] }
+            & $SetNames lapis @($values.Keys)
+            $r = & $RunKeys
+            $r.Code | Should -Be 0 -Because $r.Out
+            foreach ($n in $values.Keys) { & $GetKey $n | Should -BeExactly $values[$n] -Because $n }
+            & $AssertUnseen $r
+        }
+
+        It 'names each key that fails, leaves its older value and sends the others' {
+            # The PC has no such key, cannot read it or may not send it; the Lapis cannot store it; the connection breaks.
+            $bad = [ordered]@{
+                'missing.key'    = @{ Value = $null; Why = "missing from the PC's vault" }
+                'unreadable.key' = @{ Value = 'made-up-key unreadable'; Why = "missing from the PC's vault" }
+                'newline.key'    = @{ Value = "made-up-key`n"; Why = 'ends with a line break' }
+                'return.key'     = @{ Value = "made-up-key`r"; Why = 'ends with a line break' }
+                'unwritable.key' = @{ Value = 'made-up-key unwritable'; Why = 'could not be stored on the Lapis' }
+                'dropped.key'    = @{ Value = 'made-up-key new'; Why = 'could not be stored on the Lapis' }
+            }
+            & $SetNames lapis (@('one.key') + $bad.Keys + 'two.key')
+            foreach ($n in 'one.key', 'two.key') { & $SetKey $PcVault $n "made-up-key of $n" }
+            foreach ($n in $bad.Keys) {
+                if ($bad[$n].Value) { & $SetKey $PcVault $n $bad[$n].Value }
+                & $SetKey $DeviceVault $n "made-up-key older $n"
+            }
+            Write-TestFile (Join-Path $Root 'drop') 'dropped.key'
+            $r = & $RunKeys -Trace
+            $r.Code | Should -Not -Be 0
+            $said = @($r.Out -split "`n" -match '^The ')
+            $said.Count | Should -Be $bad.Count -Because $r.Out
+            foreach ($n in $bad.Keys) {
+                @($said -match [regex]::Escape($n)) | Should -Match $bad[$n].Why -Because $n
+                & $GetKey $n | Should -BeExactly "made-up-key older $n"
+            }
+            foreach ($n in 'one.key', 'two.key') { & $GetKey $n | Should -BeExactly "made-up-key of $n" }
+            Join-Path $Root 'stdin' | Should -Exist
+            & $AssertUnseen $r
+        }
+
+        It 'names every key and leaves the Lapis as it is when the vault of the PC is locked' {
+            & $SetNames lapis 'one.key', 'two.key'
+            foreach ($n in 'one.key', 'two.key') { & $SetKey $PcVault $n 'made-up-key new'; & $SetKey $DeviceVault $n 'made-up-key older' }
+            Write-TestFile (Join-Path $Root 'locked') ''
+            $r = & $RunKeys
+            $r.Code | Should -Not -Be 0
+            foreach ($n in 'one.key', 'two.key') {
+                $r.Out | Should -Match ([regex]::Escape($n))
+                & $GetKey $n | Should -BeExactly 'made-up-key older'
+            }
+            & $AssertUnseen $r
+        }
+
+        It 'sends no key when <Script> fails on the Lapis, names the keys and updates the device' -ForEach @(
+            @{ Script = 'Register-StrongboxVault' }, @{ Script = 'Install-StrongboxModule' }
+        ) {
+            & $SetNames lapis 'one.key'
+            & $SetKey $PcVault 'one.key' 'made-up-key new'
+            Write-TestFile (Join-Path $Device "strongbox/$Script.ps1") "throw 'no seal'`n"
+            $r = & $RunKeys
+            $r.Code | Should -Not -Be 0
+            $r.Out | Should -Match 'no seal'
+            $r.Out | Should -Match 'one\.key'
+            Join-Path $Root 'looked-*' | Should -Not -Exist
+            Join-Path $Root 'stdin' | Should -Exist
+        }
+
+        It 'still names a key that was not sent when the update of the device fails too' {
+            & $SetNames lapis 'bad.key'
+            Write-TestFile (Join-Path $Root 'stuck') ''
+            $r = & $RunKeys
+            $r.Code | Should -Not -Be 0
+            $r.Out | Should -Match 'bad\.key'
+            $r.Out | Should -Match 'not brought up to date'
+        }
+
+        It 'ends with an error when the servers of the profile cannot be read' {
+            Write-TestFile (Join-Path $KeyRepo 'profiles/lapis/mcp.json') '{ not json'
+            $r = & $RunKeys
+            $r.Code | Should -Not -Be 0
+            $r.Out | Should -Match 'names of the keys'
+            Join-Path $Root 'stdin' | Should -Exist
+        }
+
+        It 'replaces a key that has changed on the next run' {
+            & $SetNames lapis 'one.key'
+            & $SetKey $PcVault 'one.key' 'made-up-key first'
+            (& $RunKeys).Code | Should -Be 0
+            & $SetKey $PcVault 'one.key' 'made-up-key second'
+            (& $RunKeys).Code | Should -Be 0
+            & $GetKey 'one.key' | Should -BeExactly 'made-up-key second'
+        }
     }
 }
