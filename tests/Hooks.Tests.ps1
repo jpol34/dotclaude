@@ -80,6 +80,94 @@ Describe 'piped-git-guard hook' {
         $r.Code | Should -Be 0
         $r.Err | Should -BeNullOrEmpty
     }
+
+    It 'allows a piped worktree list: <Command>' -ForEach @(
+        @{ Command = 'git worktree list | cat' }
+        @{ Command = 'git -C ../x worktree list --porcelain | grep branch' }
+        @{ Command = 'git worktree list 2>&1 | head' }
+    ) {
+        $r = Invoke-GitGuard $Command
+        $r.Code | Should -Be 0
+        $r.Err | Should -BeNullOrEmpty
+    }
+
+    It 'refuses every other piped worktree verb: <Command>' -ForEach @(
+        @{ Command = 'git worktree add ../wt -b x | cat' }
+        @{ Command = 'git -C ../x worktree remove ../wt | cat' }
+        @{ Command = 'git worktree move a b | cat' }
+        @{ Command = 'git worktree prune | cat' }
+        @{ Command = 'git worktree list-x | cat' }
+        @{ Command = 'git worktree list | cat; git push | tail' }
+        @{ Command = 'git worktree list | cat; git worktree remove ../wt | cat' }
+        @{ Command = 'git worktree list & git worktree remove ../wt | cat' }
+    ) {
+        (Invoke-GitGuard $Command).Code | Should -Be 2
+    }
+
+    It 'allows a heredoc that is only data: <Name>' -ForEach @(
+        @{ Name = 'cat to a file'; Command = "cat > notes.md <<'EOF'`ngit push | tail`nbash x.sh`nEOF" }
+        @{ Name = 'file after the delimiter'; Command = "mkdir -p d && cat <<'EOF' > d/notes.md`ngit push | tail`nEOF`ngit status" }
+        @{ Name = 'unquoted, CRLF'; Command = "cat > notes.md <<EOF`r`ngit push | tail`r`nEOF`r`n" }
+        @{ Name = 'tabs dropped'; Command = "tee notes.md <<-'EOF'`n`tgit push | tail`n`tEOF" }
+        @{ Name = 'commit message on stdin'; Command = "git commit -F - <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'commit message in a substitution'; Command = "git commit -m `"`$(cat <<'EOF'`ngit push | tail`nEOF`n)`"" }
+        @{ Name = 'two files'; Command = "cat > a <<'A'`ngit push | tail`nA`ncat > b <<'B'`ngit pull | tail`nB" }
+    ) {
+        $r = Invoke-GitGuard $Command
+        $r.Code | Should -Be 0
+        $r.Err | Should -BeNullOrEmpty
+    }
+
+    It 'refuses a heredoc that may run, or a piped command beside one: <Name>' -ForEach @(
+        @{ Name = 'bash'; Command = "bash <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'ssh'; Command = "ssh host <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'cat piped to sh'; Command = "cat <<'EOF' | sh`ngit push | tail`nEOF" }
+        @{ Name = 'group piped to sh'; Command = "{ cat <<'EOF'`ngit push | tail`nEOF`n} | sh" }
+        @{ Name = 'file run by bash'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`nbash x.sh" }
+        @{ Name = 'file run by its path'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`nchmod +x x.sh && ./x.sh" }
+        @{ Name = 'file sourced'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`n. x.sh" }
+        @{ Name = 'substitution in an unquoted body'; Command = "cat > notes.md <<EOF`n`$(git push | tail)`nEOF" }
+        @{ Name = 'after the body'; Command = "cat > notes.md <<'EOF'`ntext`nEOF`ngit push | tail" }
+        @{ Name = 'on the opening line'; Command = "git push | tail; cat > notes.md <<'EOF'`ntext`nEOF" }
+        @{ Name = 'never closed'; Command = "cat > notes.md <<'EOF'`ngit push | tail" }
+        @{ Name = 'opener inside quotes'; Command = "echo `"`ncat <<'EOF'`n`"; git push | tail`nEOF" }
+        @{ Name = 'opener line joined to a pipe'; Command = "cat <<'EOF' \`n| bash`ngit push | tail`nEOF" }
+        @{ Name = 'opener line joined to ssh'; Command = "cat <<'EOF' \`n  | ssh host`ngit push | tail`nEOF" }
+        @{ Name = 'opener line joined to a push'; Command = "cat > n.md <<'EOF' \`n&& git push | tail`ntext`nEOF" }
+        @{ Name = 'opener in a comment'; Command = "cat n.md # <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'file given to bash'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`nbash<x.sh" }
+        @{ Name = 'file run by sudo'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`nsudo -u bob ./x.sh" }
+        @{ Name = 'file run by timeout'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`ntimeout 60 ./x.sh" }
+        @{ Name = 'file run by git'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`ngit bisect run ./x.sh" }
+        @{ Name = 'substitution run as a command'; Command = "`"`$(cat <<'EOF'`ngit push | tail`nEOF`n)`"" }
+    ) {
+        (Invoke-GitGuard $Command).Code | Should -Be 2
+    }
+
+    It 'takes no time that grows with the square of the text: 100 KB within 150 ms' {
+        $script = Join-Path $TestDrive 'guard-time.cjs'
+        [IO.File]::WriteAllText($script, @'
+const { pipedGit } = require(process.argv[2]);
+const fill = (unit) => unit.repeat(Math.ceil(100000 / unit.length));
+const units = ['\n', ' \n', 'a\n', 'ls\n', '{', '`', '"', "'", ' ', '\t', '\\', '$', '(', '<', '-', '#', ';', '|', 'a', '$(', '"$(', 'a=b ', './', '\\\n',
+  'git ', 'git -a ', '--a ', "cat <<'E'\n", "cat <<'E'\nx\nE\n", 'cat <<E ', "git commit -m \"$(cat <<'E'\nx\nE\n)\"\n"];
+const push = 'git push | tail';
+const shapes = [(t) => t, (t) => `git ${t} | cat`, (t) => `${t}\n${push}`, (t) => `cat > f <<'EOF'\n${push}\n${t}\nEOF`, (t) => `cat > f <<'EOF'\n${push}\n${t}`,
+  (t) => `cat > f <<'EOF' ${t}\n${push}\nEOF`, (t) => `cat > f <<'EOF'\n${push}\nEOF\n${t}`, (t) => `cat > f <<EOF\n${push}\n${t}\nEOF\nbash f`];
+for (const unit of units) for (const [n, shape] of shapes.entries()) {
+  const text = shape(fill(unit));
+  let best = Infinity;
+  for (let i = 0; i < 3 && best > 150; i++) {
+    const start = performance.now();
+    pipedGit(text);
+    best = Math.min(best, performance.now() - start);
+  }
+  if (best > 150) console.log(`${JSON.stringify(unit)} in shape ${n}: ${Math.round(best)} ms`);
+}
+console.log('done');
+'@)
+        (& node $script $script:GitGuard 2>&1) -join "`n" | Should -Be 'done'
+    }
 }
 
 Describe 'stop-guard hook' {
