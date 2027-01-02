@@ -113,17 +113,13 @@ Describe 'the lapis profile' {
         foreach ($source in 'skills/ponder', 'hooks/ponder.cjs', 'skills/name') { $Items.Source | Should -Contain "profiles/home/$source" }
     }
 
-    It 'enables the plugins of the home profile, each from a marketplace it can reach' {
+    It 'enables Workshop and the plugins of core, each from a marketplace it can reach' {
         $plugins = $Settings.enabledPlugins
-        @($plugins.Keys) | Sort-Object | Should -Be @('agents-observe@agents-observe', 'frontend-design@claude-plugins-official', 'workshop@workshop')
+        @($plugins.Keys) | Sort-Object | Should -Be @('frontend-design@claude-plugins-official', 'workshop@workshop')
         $plugins.Values | Should -Not -Contain $false
         $markets = $Settings.extraKnownMarketplaces
         foreach ($plugin in $plugins.Keys) { @($markets.Keys) | Should -Contain ($plugin -split '@')[1] }
-        $observe = (Get-DesiredSettings -Repo $RepoRoot -Profile home).extraKnownMarketplaces['agents-observe']
-        ConvertTo-CanonicalJson $markets['agents-observe'] | Should -Be (ConvertTo-CanonicalJson $observe)
         ConvertTo-CanonicalJson $markets['workshop'] | Should -Be '{"source":{"path":"/home/lapis/projects/workshop-live","source":"directory"}}'
-        # There is no Docker on the Lapis, which is the plugin's default.
-        $Settings.env['AGENTS_OBSERVE_RUNTIME'] | Should -Be 'local'
     }
 
     It 'holds the whole shared CLAUDE.md, unchanged' {
@@ -412,7 +408,8 @@ param([string]`$Side)
 `$commands = if (`$IsWindows) { (Get-CimInstance Win32_Process).CommandLine } else { & ps -eww -o args }
 if (`$commands -match `$mark) { Add-Content "$Root/found-`$Side" "process list, `$Side" }
 if ((Get-ChildItem env:).Value -match `$mark) { Add-Content "$Root/found-`$Side" "environment, `$Side" }
-if (Get-ChildItem '$Temp' -Recurse -File -Force | Where-Object { [IO.StreamReader]::new([IO.File]::Open(`$_.FullName, 'Open', 'Read', 'ReadWrite')).ReadToEnd() -match `$mark }) { Add-Content "$Root/found-`$Side" "temporary folder, `$Side" }
+# Another PowerShell makes and deletes a file there while it starts.
+if (Get-ChildItem '$Temp' -Recurse -File -Force -ErrorAction Ignore | Where-Object { `$file = `$_.FullName; try { [IO.StreamReader]::new([IO.File]::Open(`$file, 'Open', 'Read', 'ReadWrite, Delete')).ReadToEnd() -match `$mark } catch { Start-Sleep -Milliseconds 200; if ([IO.File]::Exists(`$file)) { throw } } }) { Add-Content "$Root/found-`$Side" "temporary folder, `$Side" }
 Add-Content "$Root/looked-`$Side" looked
 "@
             Write-TestFile (Join-Path $Pc 'projects/strongbox/bin/strongbox.ps1') @"
