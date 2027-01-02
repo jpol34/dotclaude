@@ -51,8 +51,8 @@ interface before its owning task in `## Execution order`.
 
 ## Verify before it goes in a checkbox
 
-Two facts are cheap to check and expensive to get wrong once a checkbox is written from them —
-check both before finalizing, don't carry them over from memory or convention:
+Three facts are cheap to check and expensive to get wrong once a checkbox is written from them —
+check each before finalizing, don't carry them over from memory or convention:
 
 - **The actual test command.** Grep the touched package's `package.json` for `scripts.test` (or the
   equivalent in another ecosystem) before writing any test command into an acceptance criterion.
@@ -66,6 +66,9 @@ check both before finalizing, don't carry them over from memory or convention:
   languages) before finalizing the file map — not just the obvious producer/consumer sites. A
   non-obvious switch elsewhere that must now handle the new variant is a real file the plan touches,
   even if it's only ever a one-line no-op case.
+- **The state of an app or account the user is asked to change.** Before a step or message asks for
+  the change, look at what is there now: does the thing exist in that app, and is it signed in? If
+  you can't look, mark it `[assumed]` and have the step start by looking.
 
 ## Tasks are contracts, not code
 

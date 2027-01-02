@@ -80,6 +80,60 @@ Describe 'piped-git-guard hook' {
         $r.Code | Should -Be 0
         $r.Err | Should -BeNullOrEmpty
     }
+
+    It 'allows a piped worktree list: <Command>' -ForEach @(
+        @{ Command = 'git worktree list | cat' }
+        @{ Command = 'git -C ../x worktree list --porcelain | grep branch' }
+        @{ Command = 'git worktree list 2>&1 | head' }
+    ) {
+        $r = Invoke-GitGuard $Command
+        $r.Code | Should -Be 0
+        $r.Err | Should -BeNullOrEmpty
+    }
+
+    It 'refuses every other piped worktree verb: <Command>' -ForEach @(
+        @{ Command = 'git worktree add ../wt -b x | cat' }
+        @{ Command = 'git -C ../x worktree remove ../wt | cat' }
+        @{ Command = 'git worktree move a b | cat' }
+        @{ Command = 'git worktree prune | cat' }
+        @{ Command = 'git worktree list-x | cat' }
+        @{ Command = 'git worktree list | cat; git push | tail' }
+        @{ Command = 'git worktree list | cat; git worktree remove ../wt | cat' }
+        @{ Command = 'git worktree list & git worktree remove ../wt | cat' }
+    ) {
+        (Invoke-GitGuard $Command).Code | Should -Be 2
+    }
+
+    It 'allows a heredoc that is only data: <Name>' -ForEach @(
+        @{ Name = 'cat to a file'; Command = "cat > notes.md <<'EOF'`ngit push | tail`nbash x.sh`nEOF" }
+        @{ Name = 'file after the delimiter'; Command = "mkdir -p d && cat <<'EOF' > d/notes.md`ngit push | tail`nEOF`ngit status" }
+        @{ Name = 'unquoted, CRLF'; Command = "cat > notes.md <<EOF`r`ngit push | tail`r`nEOF`r`n" }
+        @{ Name = 'tabs dropped'; Command = "tee notes.md <<-'EOF'`n`tgit push | tail`n`tEOF" }
+        @{ Name = 'commit message on stdin'; Command = "git commit -F - <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'commit message in a substitution'; Command = "git commit -m `"`$(cat <<'EOF'`ngit push | tail`nEOF`n)`"" }
+        @{ Name = 'two files'; Command = "cat > a <<'A'`ngit push | tail`nA`ncat > b <<'B'`ngit pull | tail`nB" }
+    ) {
+        $r = Invoke-GitGuard $Command
+        $r.Code | Should -Be 0
+        $r.Err | Should -BeNullOrEmpty
+    }
+
+    It 'refuses a heredoc that may run, or a piped command beside one: <Name>' -ForEach @(
+        @{ Name = 'bash'; Command = "bash <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'ssh'; Command = "ssh host <<'EOF'`ngit push | tail`nEOF" }
+        @{ Name = 'cat piped to sh'; Command = "cat <<'EOF' | sh`ngit push | tail`nEOF" }
+        @{ Name = 'group piped to sh'; Command = "{ cat <<'EOF'`ngit push | tail`nEOF`n} | sh" }
+        @{ Name = 'file run by bash'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`nbash x.sh" }
+        @{ Name = 'file run by its path'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`nchmod +x x.sh && ./x.sh" }
+        @{ Name = 'file sourced'; Command = "cat > x.sh <<'EOF'`ngit push | tail`nEOF`n. x.sh" }
+        @{ Name = 'substitution in an unquoted body'; Command = "cat > notes.md <<EOF`n`$(git push | tail)`nEOF" }
+        @{ Name = 'after the body'; Command = "cat > notes.md <<'EOF'`ntext`nEOF`ngit push | tail" }
+        @{ Name = 'on the opening line'; Command = "git push | tail; cat > notes.md <<'EOF'`ntext`nEOF" }
+        @{ Name = 'never closed'; Command = "cat > notes.md <<'EOF'`ngit push | tail" }
+        @{ Name = 'opener inside quotes'; Command = "echo `"`ncat <<'EOF'`n`"; git push | tail`nEOF" }
+    ) {
+        (Invoke-GitGuard $Command).Code | Should -Be 2
+    }
 }
 
 Describe 'stop-guard hook' {
