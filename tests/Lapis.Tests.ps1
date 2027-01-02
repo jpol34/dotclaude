@@ -63,10 +63,33 @@ Describe 'profile.json' {
     It 'stops on <Name>' -ForEach @(
         @{ Name = 'a left-out item that is not in the repo'; Config = @{ leaveOut = @('skills/gone') } }
         @{ Name = 'a borrowed file that is not in the repo'; Config = @{ borrow = @('profiles/home/agents/gone.md') } }
-        @{ Name = 'a borrowed skill'; Config = @{ borrow = @('core/skills/alpha') } }
+        @{ Name = 'a borrowed skill that is not in the repo'; Config = @{ borrow = @('profiles/home/skills/gone') } }
+        @{ Name = 'a borrowed file of a skill'; Config = @{ borrow = @('core/skills/alpha/SKILL.md') } }
     ) {
         & $SetProfile $Config
         { Get-Items $Repo lapis } | Should -Throw '*profile.json*'
+    }
+
+    It 'links a borrowed skill like any other, for its own profile only, and removes the link when it is no longer borrowed' {
+        $skill = Join-Path $Repo 'profiles/home/skills/deep'
+        Write-TestFile (Join-Path $skill 'SKILL.md') "---`nname: deep`ndescription: d`n---`nbody`n"
+        $claude = Join-Path $TestDrive (& $NewId)
+        $m = New-EmptyManifest
+        $apply = { Invoke-FilesApply -Items (Get-Items $Repo lapis $m $claude) -ClaudeHome $claude -BackupDir (Join-Path $claude 'backups') -Manifest $m }
+
+        & $SetProfile @{ borrow = @('profiles/home/skills/deep') }
+        & $apply
+        $link = Join-Path $claude 'skills/deep'
+        $state = Get-FilesPathState -Path $link
+        $state.State | Should -Be 'link'
+        $state.Target | Should -Be (ConvertTo-FilesFullPath $skill)
+        (Get-Items $Repo lapis $m $claude | Where-Object Id -eq 'deep').Action | Should -Be 'noop'
+        (Get-Items $Repo work).Id | Should -Not -Contain 'deep'
+
+        & $SetProfile @{}
+        & $apply
+        Test-Path -LiteralPath $link | Should -BeFalse
+        Join-Path $skill 'SKILL.md' | Should -Exist
     }
 }
 
@@ -86,6 +109,19 @@ Describe 'the lapis profile' {
         $Items.Id | Should -Contain 'deploy-verifier.md'
     }
 
+    It 'borrows ponder with its hook, and name' {
+        foreach ($source in 'skills/ponder', 'hooks/ponder.cjs', 'skills/name') { $Items.Source | Should -Contain "profiles/home/$source" }
+    }
+
+    It 'enables Workshop and the plugins of core, each from a marketplace it can reach' {
+        $plugins = $Settings.enabledPlugins
+        @($plugins.Keys) | Sort-Object | Should -Be @('frontend-design@claude-plugins-official', 'workshop@workshop')
+        $plugins.Values | Should -Not -Contain $false
+        $markets = $Settings.extraKnownMarketplaces
+        foreach ($plugin in $plugins.Keys) { @($markets.Keys) | Should -Contain ($plugin -split '@')[1] }
+        ConvertTo-CanonicalJson $markets['workshop'] | Should -Be '{"source":{"path":"/home/lapis/projects/workshop-live","source":"directory"}}'
+    }
+
     It 'holds the whole shared CLAUDE.md, unchanged' {
         $core = [IO.File]::ReadAllText((Join-Path $RepoRoot 'core/CLAUDE.md')).Replace("`r`n", "`n").TrimEnd("`n")
         $Text.StartsWith("$core`n`n") | Should -BeTrue
@@ -99,11 +135,15 @@ Describe 'the lapis profile' {
         ConvertTo-CanonicalJson $Settings | Should -Not -Match 'bypassPermissions|defaultMode|dangerously'
     }
 
-    It 'keeps every guard of core as core registers it' {
+    It 'registers every core hook as core does, except the browser reaper' {
         $core = Get-Content -Raw (Join-Path $RepoRoot 'core/settings.json') | ConvertFrom-Json -AsHashtable -Depth 100
-        foreach ($hookEvent in 'PreToolUse', 'UserPromptSubmit', 'PostToolUse') {
-            ConvertTo-CanonicalJson $Settings.hooks[$hookEvent] | Should -Be (ConvertTo-CanonicalJson $core.hooks[$hookEvent])
-        }
+        $list = { param($hooks) foreach ($name in $hooks.Keys) { foreach ($group in $hooks[$name]) { foreach ($hook in $group.hooks) { "$name [$($group['matcher'])] $(ConvertTo-CanonicalJson $hook)" } } } }
+        $own = @(& $list $Settings.hooks)
+        $missing = @(& $list $core.hooks | Where-Object { $_ -cnotin $own })
+        $missing.Count | Should -Be 1
+        $missing[0] | Should -BeLike 'SessionStart *mcp-browser-reaper.ps1*'
+        $own -join "`n" | Should -Not -Match 'mcp-browser-reaper'
+        $own -join "`n" | Should -Match 'SessionStart .*guard-check\.sh'
     }
 
     It 'has a server list that needs no secret and no Windows program' {
@@ -368,7 +408,8 @@ param([string]`$Side)
 `$commands = if (`$IsWindows) { (Get-CimInstance Win32_Process).CommandLine } else { & ps -eww -o args }
 if (`$commands -match `$mark) { Add-Content "$Root/found-`$Side" "process list, `$Side" }
 if ((Get-ChildItem env:).Value -match `$mark) { Add-Content "$Root/found-`$Side" "environment, `$Side" }
-if (Get-ChildItem '$Temp' -Recurse -File -Force | Where-Object { [IO.StreamReader]::new([IO.File]::Open(`$_.FullName, 'Open', 'Read', 'ReadWrite')).ReadToEnd() -match `$mark }) { Add-Content "$Root/found-`$Side" "temporary folder, `$Side" }
+# Another PowerShell makes and deletes a file there while it starts.
+if (Get-ChildItem '$Temp' -Recurse -File -Force -ErrorAction Ignore | Where-Object { `$file = `$_.FullName; try { [IO.StreamReader]::new([IO.File]::Open(`$file, 'Open', 'Read', 'ReadWrite, Delete')).ReadToEnd() -match `$mark } catch { Start-Sleep -Milliseconds 200; if ([IO.File]::Exists(`$file)) { throw } } }) { Add-Content "$Root/found-`$Side" "temporary folder, `$Side" }
 Add-Content "$Root/looked-`$Side" looked
 "@
             Write-TestFile (Join-Path $Pc 'projects/strongbox/bin/strongbox.ps1') @"

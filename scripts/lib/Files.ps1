@@ -51,7 +51,7 @@ function Assert-FilesSkillsDir {
     }
 }
 
-# profile.json, if the profile has one: core items it leaves out, and agents, commands or hooks it takes from another profile.
+# profile.json, if the profile has one: core items it leaves out, and skills, agents, commands or hooks it takes from another profile.
 function Read-FilesProfile {
     param([string]$Repo, [string]$Profile)
     $path = Join-Path $Repo 'profiles' $Profile 'profile.json'
@@ -102,8 +102,12 @@ function Get-FilesDesired {
     foreach ($source in $config.Borrow) {
         $full = Join-Path $Repo $source
         $dir, $name = ($source -split '/')[-2, -1]
+        if ($dir -eq 'skills' -and [IO.Directory]::Exists($full)) {
+            $skills[$name] = @{ Source = $source; Full = (ConvertTo-FilesFullPath $full) }
+            continue
+        }
         $spec = $script:FilesCopyKinds | Where-Object { $_.Dir -eq $dir }
-        if (-not $spec -or -not [IO.File]::Exists($full)) { throw "profiles/$Profile/profile.json borrows '$source', which is not an agent, command or hook in the repo" }
+        if (-not $spec -or -not [IO.File]::Exists($full)) { throw "profiles/$Profile/profile.json borrows '$source', which is not a skill, agent, command or hook in the repo" }
         $copies["$dir/$name"] = @{ Kind = $spec.Kind; Id = $name; Rel = "$dir/$name"; Source = $source; Full = $full }
     }
     @{ Skills = $skills; Copies = $copies }
