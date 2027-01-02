@@ -153,6 +153,7 @@ Describe 'the lapis profile' {
         $Mcp.playwright.Definition.args | Should -Contain '--headless'
         $Mcp.kraken.Definition.command | Should -Be '/home/lapis/.local/bin/kraken'
         $Mcp.kraken.Definition.args | Should -Be @('mcp', '-s', 'market,account,paper')
+        $Mcp.kraken.Definition.env['KRAKEN_API_KEY'] | Should -Be '{{strongbox:kraken-api-key}}'
         $Mcp.kraken.Definition.env['KRAKEN_API_SECRET'] | Should -Be '{{strongbox:kraken-api-secret}}'
     }
 
@@ -735,7 +736,7 @@ echo ok >node_modules/package
         $r.Code | Should -Be 0 -Because $r.Out
         & $Call kraken '--version' | Should -Be 'kraken 0.4.1'
         & $Call namecheck 'check', 'two words' | Should -Be 'one check two words'
-        Get-Content (Join-Path $Root 'npm-calls') | Should -BeLike 'ci *--omit=dev*'
+        Get-Content (Join-Path $Root 'npm-calls') | Should -BeLike 'ci *--omit=dev*--ignore-scripts*'
         & $AssertTidy
         $state = { Get-ChildItem $Programs -Force | ForEach-Object { $_.Name; $_.LastWriteTimeUtc.Ticks }; Get-Content (Join-Path $Root 'downloads'), (Join-Path $Root 'npm-calls') }
         $before = & $state
@@ -743,6 +744,17 @@ echo ok >node_modules/package
         $r.Code | Should -Be 0 -Because $r.Out
         & $state | Should -Be $before
         @(Get-Content (Join-Path $Root 'applied')).Count | Should -Be 2
+    }
+
+    It 'removes what a killed run left a day ago, and nothing of a run that may still be going' {
+        $folders = $Programs, (Join-Path $Device '.local/share/namecheck')
+        foreach ($folder in $folders) {
+            foreach ($name in '.new.before', '.new.now') { Write-TestFile (Join-Path $folder "$name/archive") 'x' }
+            (Get-Item (Join-Path $folder '.new.before') -Force).LastWriteTime = (Get-Date).AddDays(-2)
+        }
+        $r = & $Run (& $Release 'echo "kraken 0.4.1"')
+        $r.Code | Should -Be 0 -Because $r.Out
+        foreach ($folder in $folders) { (Get-ChildItem $folder -Force -Filter '.new.*').Name | Should -Be '.new.now' }
     }
 
     It 'replaces another version of either program' {

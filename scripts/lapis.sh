@@ -89,12 +89,17 @@ send_keys() {
 
 # Both installs put the new program in place with one rename, after it has answered, so the older one works until then
 # and stays when something fails. They run inside a condition, where `set -e` does nothing.
+# A run that was killed leaves its folder behind. One of today may belong to a run that is still going.
+remove_old_work() { find "$1" -mindepth 1 -maxdepth 1 -name '.new.*' -mmin +1440 -exec rm -rf {} +; }
+
 install_kraken() (
   bin="$HOME/.local/bin" name=kraken-cli-aarch64-unknown-linux-gnu
+  mkdir -p "$bin" && remove_old_work "$bin"
   [ "$("$bin/kraken" --version 2>/dev/null)" != "kraken $kraken_version" ] || exit 0
-  mkdir -p "$bin" && work=$(mktemp -d "$bin/.new.XXXXXX") || exit 1
+  work=$(mktemp -d "$bin/.new.XXXXXX") || exit 1
   trap 'rm -rf "$work"' EXIT
-  curl -fsSL -o "$work/archive" "https://github.com/krakenfx/kraken-cli/releases/download/v$kraken_version/$name.tar.gz" ||
+  curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$work/archive" \
+    "https://github.com/krakenfx/kraken-cli/releases/download/v$kraken_version/$name.tar.gz" ||
     { echo 'Kraken: the download failed.' >&2; exit 1; }
   sha256sum <"$work/archive" | grep -q "^$kraken_sha256 " ||
     { echo 'Kraken: the checksum of the download differs from the one in lapis.sh.' >&2; exit 1; }
@@ -106,10 +111,11 @@ install_kraken() (
 # Keeps namecheck at the main branch of its repository, as on the PC.
 install_namecheck() (
   bin="$HOME/.local/bin" all="$HOME/.local/share/namecheck" url=https://github.com/jpol34/namecheck.git
+  mkdir -p "$bin" "$all" && remove_old_work "$all"
   commit=$(git ls-remote "$url" refs/heads/main) && commit=${commit%%[[:space:]]*} && [ -n "$commit" ] ||
     { echo 'namecheck: its repository could not be read.' >&2; exit 1; }
   ! { grep -qsF "/$commit/" "$bin/namecheck" && "$bin/namecheck" --version >/dev/null 2>&1; } || exit 0
-  mkdir -p "$bin" "$all" && work=$(mktemp -d "$all/.new.XXXXXX") || exit 1
+  work=$(mktemp -d "$all/.new.XXXXXX") || exit 1
   trap 'rm -rf "$work"' EXIT
   git clone -q --depth 1 -b main "$url" "$work/repo" && commit=$(git -C "$work/repo" rev-parse HEAD) &&
     (cd "$work/repo" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null) &&
@@ -134,7 +140,8 @@ update_device() {
   install_kraken || failed+=(Kraken)
   install_namecheck || failed+=(namecheck)
   [ -f "$HOME/.claude/dotclaude-local/config.json" ] || pwsh -NoProfile -File "$cli" init -Profile lapis
-  pwsh -NoProfile -File "$cli" apply "$@"
+  # Its backups can hold the key of a server, so only this user may read them.
+  (umask 077 && pwsh -NoProfile -File "$cli" apply "$@")
 
   broken=$(bash "$HOME/.claude/hooks/guard-check.sh")
   [ -z "$broken" ] || { echo "$broken" >&2; return 1; }

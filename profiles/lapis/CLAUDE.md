@@ -19,8 +19,8 @@ storage, USB-C ports and GPIO; the computer attached over KVM; or an external mo
   `google-vision`), phone agents (`retellai-mcp-server`), market prices, Jordan's balances and paper trading (`kraken`),
   and Jordan's live assistant with its activity, approvals and memory (`jordanbot`).
 - What the PC has and this machine lacks, each with its reason: `~/projects/dotclaude/profiles/lapis/differences.json`.
-- When nobody can answer, leave a step that costs money, such as a `fal` generation or a `runpod` pod, undone and say so in
-  the last message.
+- When nobody can answer, leave a step that costs money, such as a `fal` generation, a `runpod` pod or a
+  Retell call, undone and say so in the last message.
 - `runpod` and `cloudflare` need a browser sign-in of Jordan's. When one is not connected, do the rest and give them the
   command for the PC: `ssh -t lapis "bash -lc 'claude mcp login <name> --no-browser'"`.
 - The Strongbox vault here holds the keys of these servers, and there is no `strongbox` command, so `namecheck` runs with an
