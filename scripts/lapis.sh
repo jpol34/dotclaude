@@ -64,9 +64,9 @@ send_key() {
   KEY_NAME=$name read_key 2>/dev/null | ssh -o BatchMode=yes lapis "$store" || {
     status=("${PIPESTATUS[@]}")
     case ${status[0]} in
-      3) problems+=("The key $name was not sent: it is missing from the PC's vault, or the vault is locked.") ;;
+      3) problems+=("The key $name was not sent: it is missing from the PC's vault, the vault is locked, or Strongbox did not run.") ;;
       4) problems+=("The key $name was not sent: it ends with a line break or is not valid text, so it would not arrive as it is.") ;;
-      *) problems+=("The key $name could not be stored on the Lapis.") ;;
+      *) problems+=("The key $name could not be stored on the Lapis. What it holds there may be damaged, so run this again.") ;;
     esac
   }
 }
