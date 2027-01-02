@@ -1,4 +1,9 @@
 {
   "leaveOut": ["skills/ss", "skills/record", "hooks/mcp-browser-reaper.ps1"],
-  "borrow": ["profiles/home/agents/deploy-verifier.md"]
+  "borrow": [
+    "profiles/home/agents/deploy-verifier.md",
+    "profiles/home/skills/name",
+    "profiles/home/skills/ponder",
+    "profiles/home/hooks/ponder.cjs"
+  ]
 }

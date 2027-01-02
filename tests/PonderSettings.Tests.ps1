@@ -23,19 +23,21 @@ BeforeAll {
     }
 }
 
-Describe 'the ponder hook in the home settings' {
-    It 'leaves every core hook in place, with its matcher and timeout' {
+Describe 'the ponder hook in the settings of a profile' {
+    It 'leaves every core hook in place in the home profile, with its matcher and timeout' {
         @(Get-HookLines (Read-SettingsJsonFile -Path (Join-Path $RepoRoot 'core' 'settings.json'))).Count | Should -BeGreaterThan 5
         Get-MissingCoreHook $RepoRoot 'home' | Should -BeNullOrEmpty
     }
 
-    It 'runs ponder on <Event>' -ForEach @(
-        @{ Event = 'UserPromptSubmit'; Matcher = '' }
-        @{ Event = 'SessionStart'; Matcher = 'startup' }
-        @{ Event = 'PostToolUse'; Matcher = 'Skill' }
-        @{ Event = 'Stop'; Matcher = '' }
+    It 'runs ponder on <Event> in the <Profile> profile' -ForEach @(
+        foreach ($name in 'home', 'lapis') {
+            @{ Profile = $name; Event = 'UserPromptSubmit'; Matcher = '' }
+            @{ Profile = $name; Event = 'SessionStart'; Matcher = 'startup' }
+            @{ Profile = $name; Event = 'PostToolUse'; Matcher = 'Skill' }
+            @{ Profile = $name; Event = 'Stop'; Matcher = '' }
+        }
     ) {
-        $lines = @(Get-HookLines (Get-DesiredSettings -Repo $RepoRoot -Profile 'home') | Where-Object { $_ -like "$Event *ponder.cjs*" })
+        $lines = @(Get-HookLines (Get-DesiredSettings -Repo $RepoRoot -Profile $Profile) | Where-Object { $_ -like "$Event *ponder.cjs*" })
         $lines | Should -Be @("$Event [$Matcher] timeout= shell=bash command: $Ponder")
     }
 
@@ -51,7 +53,7 @@ Describe 'the ponder hook in the home settings' {
         $missing[1] | Should -BeLike '*stop-guard.cjs*'
     }
 
-    It 'leaves ponder out of the <_> profile' -ForEach 'work', 'lapis' {
-        Get-HookLines (Get-DesiredSettings -Repo $RepoRoot -Profile $_) | Where-Object { $_ -like '*ponder*' } | Should -BeNullOrEmpty
+    It 'leaves ponder out of the work profile' {
+        Get-HookLines (Get-DesiredSettings -Repo $RepoRoot -Profile 'work') | Where-Object { $_ -like '*ponder*' } | Should -BeNullOrEmpty
     }
 }
