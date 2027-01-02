@@ -15,8 +15,8 @@
   "agents": {},
   "commands": {},
   "settings": {
-    "env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "The number fits the PC. Here the formula with RAM_GB: 8 in CLAUDE.md applies.",
-    "env.WORKSHOP_RAM_GB": "The number fits the PC. Here Workshop reads the memory from CLAUDE.md.",
+    "env.CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS": "The number fits the PC. Here the formula with RAM_GB from CLAUDE.md `Environment` applies.",
+    "env.WORKSHOP_RAM_GB": "The number fits the PC. Here Workshop reads the memory from CLAUDE.md `Environment`.",
     "permissions": "Each machine keeps permission settings of its own: auto mode on the PC, and here whatever starts a session chooses.",
     "autoMode": "Belongs to auto mode, which this machine does not start in.",
     "skipDangerousModePermissionPrompt": "Only here: background sessions may skip permission prompts only when this is in the user's settings.",
