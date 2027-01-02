@@ -381,7 +381,7 @@ esac
     }
 
     It 'ends with <Code> when the device half ends with <Half>' -ForEach @(
-        @{ Half = 255; Code = 75 }, @{ Half = 75; Code = 75 }, @{ Half = 124; Code = 1 }, @{ Half = 1; Code = 1 }
+        @{ Half = 255; Code = 75 }, @{ Half = 75; Code = 75 }, @{ Half = 124; Code = 75 }, @{ Half = 137; Code = 75 }, @{ Half = 1; Code = 1 }
     ) {
         Write-TestFile (Join-Path $Root 'stuck') "$Half"
         (& $Run).Code | Should -Be $Code
@@ -788,6 +788,7 @@ cat '$(& $unix $Root)/servers'
             Write-TestFile (Join-Path $Root 'half.sh') $half
             $env:RUN_PROBLEMS = $Told
             if ($Told -ceq '') { $Call = @('-c', 'RUN_PROBLEMS= exec timeout 600 bash "$0"') } else { $Call = @() }
+            if (Test-Path (Join-Path $Root 'unread')) { $Call = @('-c', 'RUN_PROBLEMS= timeout 600 bash "$0" 2>&1 | true') }
             try { Invoke-Bash ($Call + (& $unix (Join-Path $Root 'half.sh'))) $Device $Bin }
             finally { $env:RUN_PROBLEMS = $null }
         }
@@ -933,6 +934,7 @@ cat '$(& $unix $Root)/servers'
         @{ Name = 'that the vault is not available'; Plan = @{ Action = 'skip-missing-secret'; Detail = 'Strongbox vault unavailable' }; Line = $null; Why = 'owl was left out: Strongbox vault unavailable' }
         @{ Name = 'that a server needs a sign-in'; Plan = @{}; Line = 'owl: https://example.com/ (HTTP) - ! Needs authentication'; Why = 'owl needs a sign-in: .*claude mcp login owl --no-browser' }
         @{ Name = 'that a server does not connect, without its words'; Plan = @{}; Line = 'owl: npx -y owl - CROSS Failed to connect DASH made-up words'; Why = 'owl is not connected: Failed to connect\.' }
+        @{ Name = 'that a server does not connect when its words look like a state'; Plan = @{}; Line = 'owl: npx -y owl - CROSS Failed to connect DASH see - TICK Connected'; Why = 'owl is not connected: Failed to connect\.' }
         @{ Name = 'that a server connects without its tools'; Plan = @{}; Line = 'owl: npx -y owl - ! Connected DOT tools fetch failed DASH made-up words'; Why = 'owl is not connected: Connected .+ tools fetch failed\.' }
         @{ Name = 'that a server is not set up'; Plan = @{}; Line = 'owlet: npx -y owl - TICK Connected'; Why = 'owl is not set up there' }
     ) {
@@ -977,6 +979,12 @@ cat '$(& $unix $Root)/servers'
         Write-TestFile (Join-Path $Root 'ended') ''
         (& $RunReady).Code | Should -Not -Be 0
         (& $State).error | Should -Be 'The run on the Lapis stopped while checking the keys and servers.'
+    }
+
+    It 'still writes its result when the PC is gone and nothing reads its output' {
+        Write-TestFile (Join-Path $Root 'unread') ''
+        & $RunReady | Out-Null
+        (& $State).error | Should -Be 'The run on the Lapis stopped while checking the guards.'
     }
 
     It 'does nothing and ends with 75 while another run is going' {

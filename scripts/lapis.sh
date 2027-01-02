@@ -165,11 +165,11 @@ check_result() {
     for (const { Id: name, Detail: detail } of plan.filter((item) => item.Kind === "mcp" && item.Source)) {
       if (detail?.includes("secret") || detail?.includes("vault")) { console.log(`The server ${name} was left out: ${detail}.`); continue; }
       if (servers === "failed") continue;
-      const line = servers.split("\n").find((text) => text.startsWith(`${name}: `))?.trimEnd();
+      const line = servers.split("\n").find((text) => text.startsWith(`${name}: `))?.split(" \u2014 ")[0].trimEnd();
       if (line?.endsWith(" - \u2714 Connected")) continue;
       if (!line) console.log(`The server ${name} is not set up there.`);
       else if (line.endsWith(" - ! Needs authentication")) console.log(`The server ${name} needs a sign-in: ssh -t lapis "bash -lc \u0027claude mcp login ${name} --no-browser\u0027"`);
-      else console.log(`The server ${name} is not connected: ${(/^.* - \S (.*?)(?: \u2014 .*)?$/.exec(line)?.[1] ?? "its state is unknown")}.`);
+      else console.log(`The server ${name} is not connected: ${(/^.* - \S (.*)$/.exec(line)?.[1] ?? "its state is unknown")}.`);
     }' "$applied" "$servers") || { problems+=('Whether the Lapis has every key and server could not be checked: the answers were not as expected.'); return; }
   [ -z "$found" ] || mapfile -t -O "${#problems[@]}" problems <<<"$found"
 }
@@ -179,7 +179,7 @@ check_result() {
 end_device_run() {
   local status=$? all
   [ -z "$doing" ] || problems+=("The run on the Lapis stopped while $doing.")
-  [ ${#problems[@]} = 0 ] || { status=1; printf '%s\n' "${problems[@]}" >&2; }
+  [ ${#problems[@]} = 0 ] || { status=1; printf '%s\n' "${problems[@]}" >&2 || true; }
   all=(${RUN_PROBLEMS:+"$RUN_PROBLEMS"} "${problems[@]}")
   if [ ${#all[@]} != 0 ] || [ -n "${RUN_PROBLEMS+set}" ]; then
     record_run "${all[*]}" || { echo 'The result of the run could not be written.' >&2; status=1; }
@@ -195,6 +195,8 @@ update_device() {
   trap end_device_run EXIT
   # `timeout` signals twice, and the second one must not stop the result from being written.
   trap 'trap "" TERM; exit 143' TERM
+  # The PC can go away during a run, and then nothing reads what is printed here.
+  trap 'trap "" PIPE; exit 141' PIPE
   # Without 9, so a program that stays behind cannot hold the lock.
   device_steps "$@" 9>&-
 }
@@ -255,10 +257,11 @@ main() {
     on_lapis "RUN_PROBLEMS=$(printf %q "$text") timeout -k 30 1800 bash -ls -- ${*:+$(printf '%q ' "$@")}" <"${BASH_SOURCE[0]}" || status=$?
     [ "$status" = 0 ] || problems+=('The Lapis was not brought up to date; the output of the run says why.')
     [ ${#problems[@]} = 0 ] || printf '%s\n' "${problems[@]}" >&2
-    # 255 is the connection's own failure.
-    case $status in 75 | 255) return 75 ;; esac
+    # 255 is the connection's own failure; 124 and 137 mean that the half hour was over, which a slow download can use up.
+    case $status in 75 | 124 | 137 | 255) return 75 ;; esac
     [ ${#problems[@]} = 0 ]
   fi
 }
 # On the device this file arrives on stdin, so nothing in main may read it.
-main "$@" </dev/null
+# The `exit` is on the same line, so an edit of this file during a run adds nothing to it.
+main "$@" </dev/null; exit
