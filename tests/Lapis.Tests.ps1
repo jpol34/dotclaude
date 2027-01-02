@@ -137,7 +137,7 @@ Describe 'the lapis profile' {
 
     It 'registers every core hook as core does, except the browser reaper' {
         $core = Get-Content -Raw (Join-Path $RepoRoot 'core/settings.json') | ConvertFrom-Json -AsHashtable -Depth 100
-        $list = { param($hooks) foreach ($name in $hooks.Keys) { foreach ($group in $hooks[$name]) { "$name $(ConvertTo-CanonicalJson $group)" } } }
+        $list = { param($hooks) foreach ($name in $hooks.Keys) { foreach ($group in $hooks[$name]) { foreach ($hook in $group.hooks) { "$name [$($group['matcher'])] $(ConvertTo-CanonicalJson $hook)" } } } }
         $own = @(& $list $Settings.hooks)
         $missing = @(& $list $core.hooks | Where-Object { $_ -cnotin $own })
         $missing.Count | Should -Be 1
