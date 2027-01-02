@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Brings the Lapis to the current state of this repo's main branch on GitHub: the first run installs, later ones update.
-# On the PC it copies the House Rules and the Workshop plugin to the device and then runs itself there. On the device it
-# does the rest.
+# On the PC it copies the House Rules, the Workshop plugin and the keys of its servers to the device and then runs itself
+# there. On the device it does the rest.
 # Arguments go to `dotclaude.ps1 apply`.
 set -euo pipefail
 
@@ -30,6 +30,59 @@ send_workshop() {
     { echo "~/projects/workshop-live on the Lapis is not at $live with a plugin/bin/canvas that runs." >&2; return 1; }
 }
 
+# The names of the keys that the servers of the lapis profile use, one on each line.
+key_names() {
+  (cd "$(dirname "${BASH_SOURCE[0]}")" && pwsh -NoProfile -NonInteractive -Command '
+    $ErrorActionPreference = "Stop"
+    Import-Module ./Dotclaude.psm1
+    $servers = Get-McpTemplates -Repo (Split-Path $PWD) -Profile lapis
+    $names = @($servers.Values | ForEach-Object { Get-McpPlaceholderNames $_.Definition } | Select-Object -Unique)
+    [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+    [Console]::Out.Write(-join ($names | ForEach-Object { "$_`n" }))')
+}
+
+# Writes the value of $KEY_NAME in the vault of the PC to standard output, as UTF-8 and with nothing after it. Ends with 3
+# when it cannot be read and with 4 when `strongbox set <name> -` would store something else.
+read_key() {
+  (cd "$HOME" && pwsh -NoProfile -NonInteractive -Command '
+    $ErrorActionPreference = "Stop"
+    try { $value = & ./projects/strongbox/bin/strongbox.ps1 get $env:KEY_NAME "--real" 3>$null 6>$null } catch { exit 3 }
+    if ($value -isnot [string] -or -not $value) { exit 3 }
+    if ($value -match "[\r\n]\z") { exit 4 }
+    try { $bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes($value) } catch { exit 4 }
+    $out = [Console]::OpenStandardOutput()
+    $out.Write($bytes, 0, $bytes.Length)
+    $out.Flush()')
+}
+
+# A value goes through one pipe from vault to vault and is never in a variable here, so `bash -x` does not show it.
+# What the two Strongbox commands print is dropped, because an error can quote a value.
+send_key() {
+  local name=$1 store status
+  printf -v store 'exec pwsh -NoProfile -NonInteractive -File ~/strongbox/bin/strongbox.ps1 set %q -' "$name"
+  printf -v store 'bash -lc %q >/dev/null 2>&1' "$store"
+  KEY_NAME=$name read_key 2>/dev/null | ssh -o BatchMode=yes lapis "$store" || {
+    status=("${PIPESTATUS[@]}")
+    case ${status[0]} in
+      3) problems+=("The key $name was not sent: it is missing from the PC's vault, or the vault is locked.") ;;
+      4) problems+=("The key $name was not sent: it ends with a line break or is not valid text, so it would not arrive as it is.") ;;
+      *) problems+=("The key $name could not be stored on the Lapis.") ;;
+    esac
+  }
+}
+
+# Every key goes over on every run: to skip the ones the Lapis has, it would have to tell something about their values.
+send_keys() {
+  local names name
+  names=$(key_names) || { problems+=('The names of the keys could not be read from the lapis profile; no key was sent.'); return; }
+  # ~/strongbox is the checkout that Jordan's Strongbox server runs from, so it is used as it is.
+  ssh -o BatchMode=yes lapis "bash -lc 'pwsh -NoProfile -NonInteractive -File ~/strongbox/Register-StrongboxVault.ps1 && pwsh -NoProfile -NonInteractive -File ~/strongbox/Install-StrongboxModule.ps1'" >/dev/null ||
+    { problems+=("The vault on the Lapis could not be made ready; the reason is above.${names:+ Keys not sent: ${names//$'\n'/, }}"); return; }
+  while IFS= read -r name; do
+    [ -z "$name" ] || send_key "$name"
+  done <<<"$names"
+}
+
 update_device() {
   local repo="$HOME/projects/dotclaude" cli broken
   cli="$repo/scripts/dotclaude.ps1"
@@ -51,11 +104,13 @@ main() {
   if [ -d /nix/var/nix/profiles/lapis-vendor ]; then
     update_device "$@"
   else
-    local unsent=
+    local problems=()
     copy_house_rules
-    send_workshop || unsent=1
-    ssh -o BatchMode=yes lapis "bash -ls -- ${*:+$(printf '%q ' "$@")}" <"${BASH_SOURCE[0]}"
-    [ -z "$unsent" ] || { echo 'Workshop was not sent to the Lapis; the reason is above.' >&2; return 1; }
+    send_workshop || problems+=('Workshop was not sent to the Lapis; the reason is above.')
+    send_keys
+    ssh -o BatchMode=yes lapis "bash -ls -- ${*:+$(printf '%q ' "$@")}" <"${BASH_SOURCE[0]}" ||
+      problems+=('The Lapis was not brought up to date; the reason is above.')
+    [ ${#problems[@]} = 0 ] || { printf '%s\n' "${problems[@]}" >&2; return 1; }
   fi
 }
 # On the device this file arrives on stdin, so nothing in main may read it.
