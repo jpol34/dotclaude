@@ -3,34 +3,53 @@
 # On the PC it copies the House Rules, the Workshop plugin and the keys of its servers to the device and then runs itself
 # there. On the device it does the rest, with two programs that are not in Nix: Kraken's and namecheck.
 # Arguments go to `dotclaude.ps1 apply`.
+# It ends with 75 when the Lapis could not be reached or another run is still going there, so that trying again later
+# is enough, and with 1 when something has to be repaired. A run from the PC leaves its result in
+# ~/.local/state/dotclaude-setup.json on the device, which jordanbot's healer reads.
 set -euo pipefail
 
 # The checksum is that of kraken-cli-aarch64-unknown-linux-gnu.tar.gz in the release.
 kraken_version=0.4.1
 kraken_sha256=4962f74fe65625397044b105f467fbbd67dc63954c6b0b7268b405e53f49c55f
 
+# A connection that has died ends after a minute instead of holding up the run.
+ssh_options=(-o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
+on_lapis() { ssh "${ssh_options[@]}" lapis "$@"; }
+
+# Runs on the device. With an error it keeps the time of the last good run.
+record_run() {
+  mkdir -p "$HOME/.local/state" && node -e '
+    const fs = require("fs");
+    const [file, error] = process.argv.slice(1);
+    let last;
+    try { last = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+    const next = error ? { goodAt: last?.goodAt, error } : { goodAt: new Date().toISOString(), error: null };
+    fs.writeFileSync(`${file}.new`, `${JSON.stringify(next)}\n`);
+    fs.renameSync(`${file}.new`, file);' "$HOME/.local/state/dotclaude-setup.json" "$1"
+}
+
 # Sends the rules as a session reads them. The comment under each rule quotes private chats and stays on the PC, as the
 # list's own pre-push hook demands.
 copy_house_rules() {
   local list="$HOME/.claude/rules/house" rules
   git -C "$list" diff --quiet HEAD || { echo "The House Rules list has an uncommitted edit: git -C $list diff" >&2; return 1; }
-  rules=$(git -C "$list" show HEAD:rules.md | grep -v '^[[:space:]]*<!--')
+  rules=$(git -C "$list" show HEAD:rules.md | grep -v '^[[:space:]]*<!--') || return 1
   case "$rules" in *'<!--'* | *'"source":'*) echo 'A comment of the House Rules list is not on a line of its own; nothing was sent.' >&2; return 1 ;; esac
-  printf '%s\n' "$rules" | ssh -o BatchMode=yes lapis 'mkdir -p ~/.claude/rules/house && cd ~/.claude/rules/house && cat >rules.md.new && mv rules.md.new rules.md'
+  printf '%s\n' "$rules" | on_lapis 'mkdir -p ~/.claude/rules/house && cd ~/.claude/rules/house && cat >rules.md.new && mv rules.md.new rules.md'
 }
 
 # Workshop has no remote, so the PC pushes its `live` branch into a checkout on the device. Programs there are on PATH
 # only in a login shell.
 send_workshop() {
-  local lapis=(ssh -o BatchMode=yes lapis) live changes
+  local live changes
   live=$(git -C "$HOME/projects/workshop" rev-parse --verify refs/heads/live) || return 1
-  "${lapis[@]}" "bash -lc 'mkdir -p ~/projects/workshop-live && cd ~/projects/workshop-live && { [ -d .git ] || git init -q -b live; } && git config receive.denyCurrentBranch updateInstead'" || return 1
-  GIT_SSH_COMMAND='ssh -o BatchMode=yes' git -C "$HOME/projects/workshop" push -q \
+  on_lapis "bash -lc 'mkdir -p ~/projects/workshop-live && cd ~/projects/workshop-live && { [ -d .git ] || git init -q -b live; } && git config receive.denyCurrentBranch updateInstead'" || return 1
+  GIT_SSH_COMMAND="ssh ${ssh_options[*]}" git -C "$HOME/projects/workshop" push -q \
     --receive-pack="bash -lc 'git-receive-pack \"\$0\"'" lapis:projects/workshop-live "$live:refs/heads/live" || true
   # Asked after a refused push too, because git does not name the files that are in its way.
-  changes=$("${lapis[@]}" "bash -lc 'cd ~/projects/workshop-live && git status --short --untracked-files=no'") || return 1
+  changes=$(on_lapis "bash -lc 'cd ~/projects/workshop-live && git status --short --untracked-files=no'") || return 1
   [ -z "$changes" ] || { printf '~/projects/workshop-live on the Lapis has local changes:\n%s\n' "$changes" >&2; return 1; }
-  "${lapis[@]}" "bash -lc 'cd ~/projects/workshop-live && [ \"\$(git rev-parse HEAD)\" = $live ] && [ -x plugin/bin/canvas ]'" ||
+  on_lapis "bash -lc 'cd ~/projects/workshop-live && [ \"\$(git rev-parse HEAD)\" = $live ] && [ -x plugin/bin/canvas ]'" ||
     { echo "~/projects/workshop-live on the Lapis is not at $live with a plugin/bin/canvas that runs." >&2; return 1; }
 }
 
@@ -65,7 +84,7 @@ send_key() {
   local name=$1 store status
   printf -v store 'exec pwsh -NoProfile -NonInteractive -File ~/strongbox/bin/strongbox.ps1 set %q -' "$name"
   printf -v store 'bash -lc %q >/dev/null 2>&1' "$store"
-  KEY_NAME=$name read_key 2>/dev/null | ssh -o BatchMode=yes lapis "$store" || {
+  KEY_NAME=$name read_key 2>/dev/null | on_lapis "$store" || {
     status=("${PIPESTATUS[@]}")
     case ${status[0]} in
       3) problems+=("The key $name was not sent: it is missing from the PC's vault, the vault is locked, or Strongbox did not run.") ;;
@@ -80,8 +99,8 @@ send_keys() {
   local names name
   names=$(key_names) || { problems+=('The names of the keys could not be read from the lapis profile; no key was sent.'); return; }
   # ~/strongbox is the checkout that Jordan's Strongbox server runs from, so it is used as it is.
-  ssh -o BatchMode=yes lapis "bash -lc 'pwsh -NoProfile -NonInteractive -File ~/strongbox/Register-StrongboxVault.ps1 && pwsh -NoProfile -NonInteractive -File ~/strongbox/Install-StrongboxModule.ps1'" >/dev/null ||
-    { problems+=("The vault on the Lapis could not be made ready; the reason is above.${names:+ Keys not sent: ${names//$'\n'/, }}"); return; }
+  on_lapis "bash -lc 'pwsh -NoProfile -NonInteractive -File ~/strongbox/Register-StrongboxVault.ps1 && pwsh -NoProfile -NonInteractive -File ~/strongbox/Install-StrongboxModule.ps1'" >/dev/null ||
+    { problems+=("The vault on the Lapis could not be made ready; the output of the run says why.${names:+ Keys not sent: ${names//$'\n'/, }}"); return; }
   while IFS= read -r name; do
     [ -z "$name" ] || send_key "$name"
   done <<<"$names"
@@ -128,38 +147,117 @@ install_namecheck() (
   done
 )
 
+# Adds what `apply` left undone and each server that does not answer. $2 is the code that `apply` ended with.
+check_result() {
+  local cli=$1 applied=$2 plan servers found
+  plan=$(pwsh -NoProfile -File "$cli" plan -Json) ||
+    { problems+=('Whether the Lapis has every key and server could not be checked: `dotclaude.ps1 plan` failed there.'); return; }
+  # The first start of a server can include its download. --foreground keeps the command within reach of the signal that
+  # ends a whole run.
+  servers=$(cd "$HOME" && MCP_TIMEOUT=60000 timeout --foreground -k 10 300 claude mcp list 2>/dev/null) || servers='failed'
+  # Only the state at the end of a line is passed on, because an address or a message of a server can hold anything.
+  found=$(printf '%s' "$plan" | node -e '
+    const [applied, servers] = process.argv.slice(1);
+    const plan = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const conflicts = plan.filter((item) => item.Action === "conflict").map((item) => `${item.Kind}:${item.Id}`);
+    if (applied === "2") console.log(`Nothing was applied, because these changed both there and in the repo: ${conflicts.join(", ")}.`);
+    if (servers === "failed") console.log("Whether the servers are connected could not be checked: `claude mcp list` failed.");
+    for (const { Id: name, Detail: detail } of plan.filter((item) => item.Kind === "mcp" && item.Source)) {
+      if (detail?.includes("secret") || detail?.includes("vault")) { console.log(`The server ${name} was left out: ${detail}.`); continue; }
+      if (servers === "failed") continue;
+      const line = servers.split("\n").find((text) => text.startsWith(`${name}: `))?.trimEnd();
+      if (line?.endsWith(" - \u2714 Connected")) continue;
+      if (!line) console.log(`The server ${name} is not set up there.`);
+      else if (line.endsWith(" - ! Needs authentication")) console.log(`The server ${name} needs a sign-in: ssh -t lapis "bash -lc \u0027claude mcp login ${name} --no-browser\u0027"`);
+      else console.log(`The server ${name} is not connected: ${(/^.* - \S (.*?)(?: \u2014 .*)?$/.exec(line)?.[1] ?? "its state is unknown")}.`);
+    }' "$applied" "$servers") || { problems+=('Whether the Lapis has every key and server could not be checked: the answers were not as expected.'); return; }
+  [ -z "$found" ] || mapfile -t -O "${#problems[@]}" problems <<<"$found"
+}
+
+# Called at every end of a run on the device, also when a command failed or the run was ended from outside.
+# RUN_PROBLEMS is there, perhaps empty, when the PC started the run. Without the PC's part a run is not a good one.
+end_device_run() {
+  local status=$? all
+  [ -z "$doing" ] || problems+=("The run on the Lapis stopped while $doing.")
+  [ ${#problems[@]} = 0 ] || { status=1; printf '%s\n' "${problems[@]}" >&2; }
+  all=(${RUN_PROBLEMS:+"$RUN_PROBLEMS"} "${problems[@]}")
+  if [ ${#all[@]} != 0 ] || [ -n "${RUN_PROBLEMS+set}" ]; then
+    record_run "${all[*]}" || { echo 'The result of the run could not be written.' >&2; status=1; }
+  fi
+  exit "$status"
+}
+
 update_device() {
-  local repo="$HOME/projects/dotclaude" cli broken failed=()
+  mkdir -p "$HOME/.local/state"
+  exec 9>>"$HOME/.local/state/dotclaude-setup.lock"
+  flock -n 9 || { echo 'Another run is still going on the Lapis.' >&2; exit 75; }
+  problems=() doing='starting'
+  trap end_device_run EXIT
+  # `timeout` signals twice, and the second one must not stop the result from being written.
+  trap 'trap "" TERM; exit 143' TERM
+  # Without 9, so a program that stays behind cannot hold the lock.
+  device_steps "$@" 9>&-
+}
+
+device_steps() {
+  local repo="$HOME/projects/dotclaude" cli broken failed=() applied=0
   cli="$repo/scripts/dotclaude.ps1"
-  [ -f "$HOME/.claude/rules/house/rules.md" ] || { echo 'The House Rules list is missing. Run this script on the PC once.' >&2; return 1; }
+  doing='looking for the House Rules, which a run on the PC sends'
+  [ -f "$HOME/.claude/rules/house/rules.md" ]
+  doing='installing PowerShell'
   # Two hooks need pwsh as well, so it belongs in the profile.
   command -v pwsh >/dev/null || nix profile add nixpkgs#powershell
+  doing='bringing ~/projects/dotclaude up to the main branch on GitHub'
   [ -d "$repo" ] || gh repo clone jpol34/dotclaude "$repo"
   [ "$(git -C "$repo" branch --show-current)" = main ] || { echo "$repo is not on main." >&2; return 1; }
   git -C "$repo" pull -q --ff-only
+  doing='installing Kraken and namecheck'
   install_kraken || failed+=(Kraken)
   install_namecheck || failed+=(namecheck)
+  [ ${#failed[@]} = 0 ] || problems+=("Not installed or not up to date: ${failed[*]}.")
+  doing='applying the lapis profile'
   [ -f "$HOME/.claude/dotclaude-local/config.json" ] || pwsh -NoProfile -File "$cli" init -Profile lapis
   # Its backups can hold the key of a server, so only this user may read them.
-  (umask 077 && pwsh -NoProfile -File "$cli" apply "$@")
+  (umask 077 && pwsh -NoProfile -File "$cli" apply "$@") || applied=$?
+  # 2 is a conflict, which check_result names.
+  [[ $applied = [02] ]] || problems+=("The lapis profile was not applied in full: \`dotclaude.ps1 apply\` ended with $applied.")
 
+  doing='checking the guards'
   broken=$(bash "$HOME/.claude/hooks/guard-check.sh")
-  [ -z "$broken" ] || { echo "$broken" >&2; return 1; }
-  echo 'Every guard refuses what it must.'
-  [ ${#failed[@]} = 0 ] || { echo "Not installed or not up to date, for the reason above: ${failed[*]}" >&2; return 1; }
+  if [ -z "$broken" ]; then
+    echo 'Every guard refuses what it must.'
+  else
+    broken=${broken#*'"systemMessage":"'}
+    problems+=("${broken%%'"'*}")
+  fi
+  doing='checking the keys and servers'
+  check_result "$cli" "$applied"
+  doing=
 }
 
 main() {
   if [ -d /nix/var/nix/profiles/lapis-vendor ]; then
     update_device "$@"
   else
-    local problems=()
-    copy_house_rules
-    send_workshop || problems+=('Workshop was not sent to the Lapis; the reason is above.')
+    local problems=() text status=0
+    on_lapis true || { echo 'The Lapis could not be reached, so nothing was sent.' >&2; return 75; }
+    copy_house_rules || {
+      text='The House Rules could not be sent, so nothing else was; the output of the run says why.'
+      echo "$text" >&2
+      on_lapis "bash -lc $(printf %q "$(declare -f record_run); record_run $(printf %q "$text")")" || return 75
+      return 1
+    }
+    send_workshop || problems+=('Workshop was not sent to the Lapis; the output of the run says why.')
     send_keys
-    ssh -o BatchMode=yes lapis "bash -ls -- ${*:+$(printf '%q ' "$@")}" <"${BASH_SOURCE[0]}" ||
-      problems+=('The Lapis was not brought up to date; the reason is above.')
-    [ ${#problems[@]} = 0 ] || { printf '%s\n' "${problems[@]}" >&2; return 1; }
+    text="${problems[*]}"
+    # Half an hour is for the first run, which downloads PowerShell, Kraken and the packages of the servers. Ended by
+    # `timeout`, the device still writes its result.
+    on_lapis "RUN_PROBLEMS=$(printf %q "$text") timeout -k 30 1800 bash -ls -- ${*:+$(printf '%q ' "$@")}" <"${BASH_SOURCE[0]}" || status=$?
+    [ "$status" = 0 ] || problems+=('The Lapis was not brought up to date; the output of the run says why.')
+    [ ${#problems[@]} = 0 ] || printf '%s\n' "${problems[@]}" >&2
+    # 255 is the connection's own failure.
+    case $status in 75 | 255) return 75 ;; esac
+    [ ${#problems[@]} = 0 ]
   fi
 }
 # On the device this file arrives on stdin, so nothing in main may read it.

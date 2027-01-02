@@ -280,12 +280,13 @@ Describe 'scripts/lapis.sh on the PC' {
 #!/usr/bin/env bash
 cmd="`${@: -1}"
 printf '%s\n' "`$*" >>'$(& $unix $Root)/calls'
+[ ! -e '$(& $unix $Root)/away' ] || exit 255
 if env | grep -q '$($Mark.Insert(1, '[').Insert(3, ']'))'; then echo 'environment of ssh' >>'$(& $unix $Root)/found-ssh'; fi
 for name in `$(cat '$(& $unix $Root)/drop' 2>/dev/null); do
   case "`$cmd" in *set*"`$name"*) head -c 3 >/dev/null; exit 255 ;; esac
 done
 case "`$cmd" in
-  'bash -ls'*) printf '%s' "`$cmd" >'$(& $unix $Root)/args'; cat >'$(& $unix $Root)/stdin'; [ ! -e '$(& $unix $Root)/stuck' ] ;;
+  *' bash -ls '*) printf '%s' "`$cmd" >'$(& $unix $Root)/args'; cat >'$(& $unix $Root)/stdin'; exit "`$(cat '$(& $unix $Root)/stuck' 2>/dev/null || echo 0)" ;;
   *) export HOME='$(& $unix $Device)'; cd "`$HOME" && bash -c "`$cmd" ;;
 esac
 "@
@@ -325,6 +326,9 @@ esac
         }
         & $SaveList ("# House rules`n`nRank order.`n`n- [owls] (jordan) Count the owls.`n" + '<!-- {"source":{"words":"made-up words"}} -->' + "`n- [teal] (limit) It is teal.`n" + '<!-- {"source":{}} -->' + "`n")
         $script:DeviceList = Join-Path $Device '.claude/rules/house/rules.md'
+        $script:StateFile = Join-Path $Device '.local/state/dotclaude-setup.json'
+        # What the device half is told about the part of the PC.
+        $script:Told = { (Invoke-Bash @('-c', ([IO.File]::ReadAllText((Join-Path $Root 'args')) -replace ' timeout .*', '; printf %s "$RUN_PROBLEMS"')) $Pc).Out }
         $script:Run = { param([string[]]$Rest) Invoke-Bash (@($Script) + @($Rest | Where-Object { $_ })) $Pc $Bin }
     }
 
@@ -333,7 +337,7 @@ esac
         $r.Code | Should -Be 0 -Because $r.Out
         [IO.File]::ReadAllText($DeviceList) | Should -Be "# House rules`n`nRank order.`n`n- [owls] (jordan) Count the owls.`n- [teal] (limit) It is teal.`n"
         (Get-Content -Raw (Join-Path $Root 'stdin')) | Should -Be (Get-Content -Raw $Script)
-        (Get-Content -Raw (Join-Path $Root 'args')).Trim() | Should -Be 'bash -ls --'
+        (Get-Content -Raw (Join-Path $Root 'args')).Trim() | Should -Be "RUN_PROBLEMS='' timeout -k 30 1800 bash -ls --"
 
         & $SaveList "# House rules`n`n- [owls] (jordan) Count no owls.`n"
         (& $Run).Code | Should -Be 0
@@ -363,7 +367,33 @@ esac
         $r.Code | Should -Not -Be 0
         $r.Out | Should -Match 'uncommitted edit'
         Join-Path $Root 'stdin' | Should -Not -Exist
+        $state = Get-Content -Raw $StateFile | ConvertFrom-Json -AsHashtable
+        $state.error | Should -Match 'House Rules could not be sent'
+        $state.Contains('goodAt') | Should -BeFalse
     }
+
+    It 'ends with 75 and sends nothing when the Lapis is away' {
+        Write-TestFile (Join-Path $Root 'away') ''
+        $r = & $Run
+        $r.Code | Should -Be 75
+        $r.Out | Should -Match 'could not be reached'
+        @(Get-Content (Join-Path $Root 'calls')).Count | Should -Be 1
+    }
+
+    It 'ends with <Code> when the device half ends with <Half>' -ForEach @(
+        @{ Half = 255; Code = 75 }, @{ Half = 75; Code = 75 }, @{ Half = 124; Code = 1 }, @{ Half = 1; Code = 1 }
+    ) {
+        Write-TestFile (Join-Path $Root 'stuck') "$Half"
+        (& $Run).Code | Should -Be $Code
+    }
+
+    It 'gives every connection a limit for a dead line' {
+        (& $Run).Code | Should -Be 0
+        $calls = @(Get-Content (Join-Path $Root 'calls'))
+        $calls.Count | Should -BeGreaterThan 4
+        $calls | Should -Match 'ConnectTimeout=20 .*ServerAliveInterval=15 .*ServerAliveCountMax=4'
+    }
+
     It 'makes the copy of Workshop on the first run and updates its checkout after a commit' {
         $r = & $Run
         $r.Code | Should -Be 0 -Because $r.Out
@@ -419,6 +449,7 @@ esac
         $r = & $Run
         $r.Code | Should -Not -Be 0
         $r.Out | Should -Match 'Workshop was not sent'
+        & $Told | Should -Match 'Workshop was not sent'
         Join-Path $Root 'stdin' | Should -Exist
     }
 
@@ -556,6 +587,7 @@ if (`$value -match 'unwritable') { Write-Host `$value; [Console]::Error.WriteLin
             }
             foreach ($n in 'one.key', 'two.key') { & $GetKey $n | Should -BeExactly "made-up-key of $n" }
             Join-Path $Root 'stdin' | Should -Exist
+            foreach ($n in $bad.Keys) { & $Told | Should -Match ([regex]::Escape($n)) }
             & $AssertUnseen $r
         }
 
@@ -588,7 +620,7 @@ if (`$value -match 'unwritable') { Write-Host `$value; [Console]::Error.WriteLin
 
         It 'still names a key that was not sent when the update of the device fails too' {
             & $SetNames lapis 'bad.key'
-            Write-TestFile (Join-Path $Root 'stuck') ''
+            Write-TestFile (Join-Path $Root 'stuck') '1'
             $r = & $RunKeys
             $r.Code | Should -Not -Be 0
             $r.Out | Should -Match 'bad\.key'
@@ -706,7 +738,39 @@ echo ok >node_modules/package
 
         $source = Join-Path $Root 'dotclaude'
         & git init -q -b main $source
-        Write-TestFile (Join-Path $source 'scripts/dotclaude.ps1') "Add-Content -LiteralPath '$Root/applied' -Value `"`$args`"`n"
+        Write-TestFile (Join-Path $source 'scripts/dotclaude.ps1') @"
+if (`$args[0] -ceq 'plan') { [Console]::Out.Write([IO.File]::ReadAllText('$Root/plan.json')); exit }
+Add-Content -LiteralPath '$Root/applied' -Value "`$args"
+if (Test-Path '$Root/apply-code') { exit [int](Get-Content '$Root/apply-code') }
+"@
+        # The lines of `claude mcp list` are those of Claude Code 2.1.358.
+        Write-TestFile (Join-Path $Bin 'claude') @"
+#!/usr/bin/env bash
+[ "`$*" = 'mcp list' ] || exit 9
+[ ! -e '$(& $unix $Root)/claude-fails' ] || exit 1
+# What a limit does to a run: a signal, twice, for every program of it.
+[ ! -e '$(& $unix $Root)/ended' ] || { kill -TERM 0; kill -TERM 0; sleep 30; }
+printf 'Checking MCP server health\xe2\x80\xa6\n\n'
+cat '$(& $unix $Root)/servers'
+"@
+        Write-TestFile (Join-Path $Bin 'flock') "#!/usr/bin/env bash`n[ ! -e '$(& $unix $Root)/held' ]`n"
+        if (-not $IsWindows) { & chmod +x (Join-Path $Bin 'curl') (Join-Path $Bin 'npm') (Join-Path $Bin 'claude') (Join-Path $Bin 'flock') }
+        $script:SetPlan = {
+            param([object[]]$Items)
+            $rows = @($Items | ForEach-Object {
+                    $row = [ordered]@{ Kind = 'mcp'; Id = 'owl'; Action = 'noop'; Source = 'core/mcp.json'; Target = ''; Detail = $null }
+                    foreach ($field in $_.Keys) { $row[$field] = $_[$field] }
+                    $row
+                })
+            Write-TestFile (Join-Path $Root 'plan.json') (ConvertTo-Json -InputObject $rows)
+        }
+        $script:SetServers = { param([string[]]$Lines) Write-TestFile (Join-Path $Root 'servers') (-join ($Lines | ForEach-Object { "$_`n" })) }
+        $script:Tick = [char]0x2714
+        $script:Cross = [char]0x2718
+        & $SetPlan @{}
+        & $SetServers "owl: npx -y owl - $Tick Connected"
+        $script:StateFile = Join-Path $Device '.local/state/dotclaude-setup.json'
+        $script:State = { Get-Content -Raw $StateFile | ConvertFrom-Json -AsHashtable -DateKind String }
         & $Commit $source first | Out-Null
         & git clone -q $source (Join-Path $Device 'projects/dotclaude') 2>&1 | Out-Null
         foreach ($file in '.claude/rules/house/rules.md', '.claude/dotclaude-local/config.json', '.claude/hooks/guard-check.sh') { Write-TestFile (Join-Path $Device $file) '' }
@@ -715,13 +779,23 @@ echo ok >node_modules/package
         $script:Text = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts/lapis.sh'))
         $script:Pin = [regex]::Match($Text, '(?m)^kraken_sha256=([0-9a-f]{64})$').Groups[1].Value
         # The device half only, because the folder that tells the two machines apart is not here.
+        # $Told is what the PC says about its own part; $null stands for a run that was started on the device.
         $script:Run = {
-            param([string]$Checksum)
+            param([string]$Checksum, $Told = '')
             $half = $Text.Replace("`nmain `"`$@`" </dev/null", "`nupdate_device `"`$@`" </dev/null")
             $half | Should -Not -BeExactly $Text
             if ($Checksum) { $Pin | Should -Not -BeNullOrEmpty; $half = $half.Replace($Pin, $Checksum) }
             Write-TestFile (Join-Path $Root 'half.sh') $half
-            Invoke-Bash @((& $unix (Join-Path $Root 'half.sh'))) $Device $Bin
+            $env:RUN_PROBLEMS = $Told
+            if ($Told -ceq '') { $Call = @('-c', 'RUN_PROBLEMS= exec timeout 600 bash "$0"') } else { $Call = @() }
+            try { Invoke-Bash ($Call + (& $unix (Join-Path $Root 'half.sh'))) $Device $Bin }
+            finally { $env:RUN_PROBLEMS = $null }
+        }
+        # Kraken is there already, so a run has nothing to download but namecheck.
+        $script:RunReady = {
+            param($Told = '')
+            & $SetKraken (Join-Path $Programs 'kraken') 'echo "kraken 0.4.1"'
+            & $Run '' $Told
         }
         $script:Call = { param([string]$Program, [string[]]$Rest) (Invoke-Bash (@('-c', '"$HOME/.local/bin/$0" "$@"', $Program) + $Rest) $Device).Out }
         $script:AssertTidy = {
@@ -784,7 +858,7 @@ echo ok >node_modules/package
         $r = & $Run $Sum
         $r.Code | Should -Not -Be 0
         $r.Out | Should -Match "Kraken.*$Why"
-        $r.Out | Should -Match 'not up to date.*: Kraken(\n|$)'
+        $r.Out | Should -Match 'not up to date.*: Kraken\.(\n|$)'
         & $Call kraken '--version' | Should -Be 'kraken 0.4.0'
         & $Call namecheck | Should -Be 'one'
         Join-Path $Root 'applied' | Should -Exist
@@ -809,10 +883,106 @@ echo ok >node_modules/package
         & $Break | Out-Null
         $r = & $Run $sum
         $r.Code | Should -Not -Be 0
-        $r.Out | Should -Match 'not up to date.*: namecheck(\n|$)'
+        $r.Out | Should -Match 'not up to date.*: namecheck\.(\n|$)'
         & $Call namecheck | Should -Be 'one'
         & $Call kraken '--version' | Should -Be 'kraken 0.4.1'
         Join-Path $Root 'applied' | Should -Exist
         & $AssertTidy
+    }
+
+    It 'writes the time of a good run from the PC, and keeps it beside the error of a later one' {
+        $r = & $RunReady
+        $r.Code | Should -Be 0 -Because $r.Out
+        $first = & $State
+        @($first.Keys) | Should -Be @('goodAt', 'error')
+        $first.error | Should -BeNullOrEmpty
+        $age = [datetimeoffset]::UtcNow - [datetimeoffset]::Parse($first.goodAt)
+        $age.TotalMinutes | Should -BeGreaterOrEqual 0
+        $age.TotalMinutes | Should -BeLessThan 2
+
+        & $SetServers "owl: npx -y owl - $Cross Failed to connect"
+        (& $RunReady).Code | Should -Be 1
+        $second = & $State
+        $second.goodAt | Should -Be $first.goodAt
+        $second.error | Should -Match 'owl'
+
+        & $SetServers "owl: npx -y owl - $Tick Connected"
+        (& $RunReady).Code | Should -Be 0
+        $third = & $State
+        $third.error | Should -BeNullOrEmpty
+        $third.goodAt | Should -BeGreaterThan $first.goodAt
+    }
+
+    It 'is no good run when the PC could not do its part, and passes on what the PC says' {
+        $r = & $RunReady "The key `"teal.key`" was not sent. Workshop was not sent."
+        $r.Code | Should -Be 0 -Because $r.Out
+        (& $State).error | Should -Be "The key `"teal.key`" was not sent. Workshop was not sent."
+        (& $State).Contains('goodAt') | Should -BeFalse
+    }
+
+    It 'claims no good run when it was started on the device, and records an error there too' {
+        (& $RunReady $null).Code | Should -Be 0
+        $StateFile | Should -Not -Exist
+        & $SetServers @()
+        (& $RunReady $null).Code | Should -Be 1
+        (& $State).error | Should -Match 'owl'
+    }
+
+    It 'ends with an error that says <Name>' -ForEach @(
+        @{ Name = 'which key is missing'; Plan = @{ Action = 'skip-missing-secret'; Detail = 'secret made-up.key missing' }; Line = $null; Why = 'owl was left out: secret made-up\.key missing' }
+        @{ Name = 'that the vault is not available'; Plan = @{ Action = 'skip-missing-secret'; Detail = 'Strongbox vault unavailable' }; Line = $null; Why = 'owl was left out: Strongbox vault unavailable' }
+        @{ Name = 'that a server needs a sign-in'; Plan = @{}; Line = 'owl: https://example.com/ (HTTP) - ! Needs authentication'; Why = 'owl needs a sign-in: .*claude mcp login owl --no-browser' }
+        @{ Name = 'that a server does not connect, without its words'; Plan = @{}; Line = 'owl: npx -y owl - CROSS Failed to connect DASH made-up words'; Why = 'owl is not connected: Failed to connect\.' }
+        @{ Name = 'that a server connects without its tools'; Plan = @{}; Line = 'owl: npx -y owl - ! Connected DOT tools fetch failed DASH made-up words'; Why = 'owl is not connected: Connected .+ tools fetch failed\.' }
+        @{ Name = 'that a server is not set up'; Plan = @{}; Line = 'owlet: npx -y owl - TICK Connected'; Why = 'owl is not set up there' }
+    ) {
+        & $SetPlan $Plan, @{ Id = 'fine' }
+        $shown = "$Line".Replace('CROSS', $Cross).Replace('TICK', $Tick).Replace('DASH', [string][char]0x2014).Replace('DOT', [string][char]0xb7)
+        & $SetServers "fine: npx -y fine - $Tick Connected", $shown
+        $r = & $RunReady
+        $r.Code | Should -Be 1
+        $said = (& $State).error
+        $said | Should -Match $Why
+        $said | Should -Not -Match 'fine|made-up words'
+        $r.Out | Should -Match $Why
+        # The rest of the update was done before.
+        Join-Path $Root 'applied' | Should -Exist
+        & $Call namecheck | Should -Be 'one'
+    }
+
+    It 'names the conflicts when apply stops on them, and still checks the guards' {
+        & $SetPlan @{ Kind = 'hook'; Id = 'owl.cjs'; Action = 'conflict' }, @{ Kind = 'setting'; Id = 'env/TEAL'; Action = 'conflict' }, @{ Kind = 'skill'; Id = 'fine' }
+        Write-TestFile (Join-Path $Root 'apply-code') '2'
+        $r = & $RunReady
+        $r.Code | Should -Be 1
+        (& $State).error | Should -Be 'Nothing was applied, because these changed both there and in the repo: hook:owl.cjs, setting:env/TEAL.'
+        $r.Out | Should -Match 'Every guard refuses'
+    }
+
+    It 'ends with an error when <Name>' -ForEach @(
+        @{ Name = 'apply fails'; Break = { Write-TestFile (Join-Path $Root 'apply-code') '1' }; Why = 'apply` ended with 1' }
+        @{ Name = 'the plan cannot be read'; Break = { Write-TestFile (Join-Path $Root 'plan.json') 'broken' }; Why = 'could not be checked' }
+        @{ Name = 'Claude does not list its servers'; Break = { Write-TestFile (Join-Path $Root 'claude-fails') '' }; Why = '`claude mcp list` failed' }
+        @{ Name = 'a guard lets a call through'; Break = { Write-TestFile (Join-Path $Device '.claude/hooks/guard-check.sh') "echo '{`"systemMessage`":`"Guards that do not work: owl.cjs.`",`"x`":`"y`"}'" }; Why = '^Guards that do not work: owl\.cjs\.$' }
+        @{ Name = 'the House Rules are not there'; Break = { Remove-Item (Join-Path $Device '.claude/rules/house/rules.md') }; Why = 'while looking for the House Rules' }
+        @{ Name = 'GitHub cannot be read'; Break = { Rename-Item (Join-Path $Root 'dotclaude') 'gone' }; Why = 'while bringing ~/projects/dotclaude up to the main branch' }
+    ) {
+        & $Break
+        $r = & $RunReady
+        $r.Code | Should -Be 1
+        (& $State).error | Should -Match $Why
+    }
+
+    It 'still writes its result when it is ended from outside' {
+        Write-TestFile (Join-Path $Root 'ended') ''
+        (& $RunReady).Code | Should -Not -Be 0
+        (& $State).error | Should -Be 'The run on the Lapis stopped while checking the keys and servers.'
+    }
+
+    It 'does nothing and ends with 75 while another run is going' {
+        Write-TestFile (Join-Path $Root 'held') ''
+        (& $RunReady).Code | Should -Be 75
+        $StateFile | Should -Not -Exist
+        Join-Path $Root 'applied' | Should -Not -Exist
     }
 }
