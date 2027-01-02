@@ -34,5 +34,65 @@
   "godaddy": {
     "type": "http",
     "url": "https://api.godaddy.com/v1/domains/mcp"
+  },
+  "github": {
+    "type": "http",
+    "url": "https://api.githubcopilot.com/mcp/",
+    "headers": {
+      "Authorization": "Bearer {{strongbox:mcp.github.token}}"
+    }
+  },
+  "runpod": {
+    "type": "http",
+    "url": "https://mcp.getrunpod.io/"
+  },
+  "cloudflare": {
+    "type": "http",
+    "url": "https://mcp.cloudflare.com/mcp"
+  },
+  "retellai-mcp-server": {
+    "type": "stdio",
+    "command": "npx",
+    "args": [
+      "-y",
+      "@abhaybabbar/retellai-mcp-server"
+    ],
+    "env": {
+      "RETELL_API_KEY": "{{strongbox:retell-personal-mcp-key}}"
+    }
+  },
+  "kraken": {
+    "type": "stdio",
+    "command": "/home/lapis/.local/bin/kraken",
+    "args": [
+      "mcp",
+      "-s",
+      "market,account,paper"
+    ],
+    "env": {
+      "KRAKEN_API_KEY": "{{strongbox:kraken-api-key}}",
+      "KRAKEN_API_SECRET": "{{strongbox:kraken-api-secret}}"
+    }
+  },
+  "google-vision": {
+    "type": "stdio",
+    "command": "uvx",
+    "args": [
+      "--from",
+      "mcp-server-google-vision",
+      "--with",
+      "mcp<2",
+      "mcp-google-vision"
+    ],
+    "env": {
+      "GOOGLE_API_KEY": "{{strongbox:GOOGLE_VISION_API_KEY}}"
+    }
+  },
+  "fal": {
+    "type": "http",
+    "url": "https://mcp.fal.ai/mcp",
+    "headers": {
+      "Authorization": "Bearer {{strongbox:FAL_API_KEY}}"
+    }
   }
 }

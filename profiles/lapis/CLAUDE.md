@@ -14,10 +14,19 @@ storage, USB-C ports and GPIO; the computer attached over KVM; or an external mo
   find them.
 - `RAM_GB: 8`: this machine's installed memory, for the concurrency-budget formula in Multi-agent orchestration policy
   above. jordanbot, its Postgres and up to two jobs use the same memory.
-- MCP servers: `playwright` (Chromium without a window), `railway`, `jordanbot` (Jordan's live assistant: its
-  activity, approvals and memory) and `godaddy` (domain lookups). GitHub goes through `gh`, which is signed in.
-- The `strongbox` command, the Workshop plugin and its `canvas` command are not here. When the work needs a secret that
-  is not on this machine, do the rest and say which name is missing.
+- MCP servers, the same as on the PC: a browser without a window (`playwright`), hosting and code (`railway`,
+  `cloudflare`, `github`; `gh` is signed in too), domains (`godaddy`), GPUs (`runpod`), making and reading images (`fal`,
+  `google-vision`), phone agents (`retellai-mcp-server`), market prices, Jordan's balances and paper trading (`kraken`),
+  and Jordan's live assistant with its activity, approvals and memory (`jordanbot`).
+- What the PC has and this machine lacks, each with its reason: `~/projects/dotclaude/profiles/lapis/differences.json`.
+- When nobody can answer, leave a step that costs money, such as a `fal` generation, a `runpod` pod or a
+  Retell call, undone and say so in the last message.
+- `runpod` and `cloudflare` need a browser sign-in of Jordan's. When one is not connected, do the rest and give them the
+  command for the PC: `ssh -t lapis "bash -lc 'claude mcp login <name> --no-browser'"`.
+- The Strongbox vault here holds the keys of these servers, and there is no `strongbox` command, so `namecheck` runs with an
+  empty `keyNames`. When the work needs a secret that is not on this machine, do the rest and say which name is missing.
+- The Workshop plugin is here with its `canvas` command. The Canvas on this machine is its own and does not show the PC's.
+  `canvas rule` commands belong on the PC.
 - The Pi 5 is not reachable for tests from here.
 - Everything in `~/.claude` that comes from the `dotclaude` repo is changed in that repo (`~/projects/dotclaude`,
   in a worktree). `bash ~/projects/dotclaude/scripts/lapis.sh` brings this machine to the repo's current state.
@@ -42,8 +51,7 @@ storage, USB-C ports and GPIO; the computer attached over KVM; or an external mo
 
 - `~/projects/jordanbot` is the live checkout, so change it only by a deploy and build in a worktree. Its services are
   systemd user units: `systemctl --user status jordanbot jobs`, `journalctl --user -u jordanbot`.
-- Deploy a merged change, in a login shell: `cd ~/projects/jordanbot && git pull --ff-only && npm ci && npm run build &&
-  systemctl --user restart jordanbot jobs`. Running jobs carry on through the restart. Then check
-  `https://lapis.polyaklab.dev/health` and the logs.
+- Deploy a merged change only with `~/projects/jordanbot/deploy/lapis/deploy.sh`. It pulls, builds, restarts the services
+  and checks them, and goes back to the earlier commit when something fails. Running jobs carry on through the restart.
 - Run one copy only: each copy polls mail and calendar and sends reminders.
 - Its settings and keys are in `~/.config/jordanbot`. Read only the names: `jq -r 'keys[]' ~/.config/jordanbot/app.json`.

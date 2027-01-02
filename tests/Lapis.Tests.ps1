@@ -146,13 +146,49 @@ Describe 'the lapis profile' {
         $own -join "`n" | Should -Match 'SessionStart .*guard-check\.sh'
     }
 
-    It 'has a server list that needs no secret and no Windows program' {
-        @($Mcp.Keys) | Sort-Object | Should -Be @('godaddy', 'jordanbot', 'playwright', 'railway')
-        foreach ($server in $Mcp.Values) {
-            Get-McpPlaceholderNames $server.Definition | Should -BeNullOrEmpty
-            ConvertTo-CanonicalJson $server.Definition | Should -Not -Match 'wsl|\.exe|\.ps1|\\'
-        }
+    It 'has every server of the laptop, and none needs a Windows program or a variable that only the PC sets' {
+        $pc = Get-McpTemplates -Repo $RepoRoot -Profile home
+        @($Mcp.Keys) | Sort-Object | Should -Be (@($pc.Keys) | Sort-Object)
+        foreach ($server in $Mcp.Values) { ConvertTo-CanonicalJson $server.Definition | Should -Not -Match 'wsl|\.exe|\.ps1|\\|\$\{' }
         $Mcp.playwright.Definition.args | Should -Contain '--headless'
+        $Mcp.kraken.Definition.command | Should -Be '/home/lapis/.local/bin/kraken'
+        $Mcp.kraken.Definition.args | Should -Be @('mcp', '-s', 'market,account,paper')
+        $Mcp.kraken.Definition.env['KRAKEN_API_KEY'] | Should -Be '{{strongbox:kraken-api-key}}'
+        $Mcp.kraken.Definition.env['KRAKEN_API_SECRET'] | Should -Be '{{strongbox:kraken-api-secret}}'
+    }
+
+    It 'takes each key from Strongbox, and reaches every server on the web as the laptop does' {
+        $names = @($Mcp.Values | ForEach-Object { Get-McpPlaceholderNames $_.Definition }) | Sort-Object
+        $names | Should -Be (@('FAL_API_KEY', 'GOOGLE_VISION_API_KEY', 'kraken-api-key', 'kraken-api-secret', 'mcp.github.token', 'retell-personal-mcp-key') | Sort-Object)
+        $pc = Get-McpTemplates -Repo $RepoRoot -Profile home
+        foreach ($name in $pc.Keys) {
+            if ($pc[$name].Definition['type'] -ne 'http') { continue }
+            $expected = (ConvertTo-CanonicalJson $pc[$name].Definition).Replace('${FAL_API_KEY}', '{{strongbox:FAL_API_KEY}}')
+            ConvertTo-CanonicalJson $Mcp[$name].Definition | Should -Be $expected
+        }
+    }
+
+    It 'gives a reason for each thing that differs from the laptop' {
+        $differences = Get-Content -Raw (Join-Path $RepoRoot 'profiles/lapis/differences.json') | ConvertFrom-Json -AsHashtable
+        @($differences.Keys) | Should -Be @('servers', 'plugins', 'skills', 'hooks', 'agents', 'commands', 'settings')
+        foreach ($kind in $differences.Keys) {
+            foreach ($name in $differences[$kind].Keys) { $differences[$kind][$name] | Should -Match '\w{2,} .*\.$' -Because "$kind, $name" }
+        }
+        $differences.servers.Count | Should -Be 0
+        @($differences.plugins.Keys) | Should -Be @('agents-observe@agents-observe')
+        $skills = { param($profile) @(Get-Items $RepoRoot $profile | Where-Object Kind -eq 'skill' | ForEach-Object Id) }
+        $own = & $skills lapis
+        @($differences.skills.Keys) | Sort-Object | Should -Be (& $skills home | Where-Object { $_ -notin $own } | Sort-Object)
+    }
+
+    It 'tells a session where the differences are, where rules go, how to deploy and what to do about a cost' {
+        $own = [IO.File]::ReadAllText((Join-Path $RepoRoot 'profiles/lapis/CLAUDE.md'))
+        foreach ($name in $Mcp.Keys) { $own | Should -Match "``$([regex]::Escape($name))``" }
+        $own | Should -Match 'profiles/lapis/differences\.json'
+        $own | Should -Match '`canvas rule` commands belong on the PC'
+        $own | Should -Match '`~/projects/jordanbot/deploy/lapis/deploy\.sh`'
+        $own | Should -Not -Match 'git pull --ff-only && npm ci|Workshop plugin and its `canvas` command are not here'
+        $own | Should -Match '(?s)costs money.{0,200}undone'
     }
 
     It 'every hook that the <P> profile registers is a script it installs' -ForEach @(@{ P = 'home' }, @{ P = 'lapis' }) {
@@ -220,7 +256,14 @@ Describe 'guard-check hook' {
 
 Describe 'scripts/lapis.sh on the PC' {
     BeforeAll {
-        $script:Script = (Join-Path $RepoRoot 'scripts' 'lapis.sh').Replace('\', '/')
+        # A copy of the scripts without the profiles, so a run has no keys to send unless a test names some.
+        $script:CopyScripts = {
+            param([string]$To)
+            New-Item -ItemType Directory -Path (Join-Path $To 'scripts') -Force | Out-Null
+            foreach ($part in 'lapis.sh', 'Dotclaude.psm1', 'lib') { Copy-Item (Join-Path $RepoRoot 'scripts' $part) (Join-Path $To 'scripts') -Recurse }
+            (Join-Path $To 'scripts/lapis.sh').Replace('\', '/')
+        }
+        $script:Script = & $CopyScripts (Join-Path $TestDrive (& $NewId))
     }
 
     BeforeEach {
@@ -383,9 +426,7 @@ esac
         BeforeEach {
             # A copy of the repo whose profiles name made-up keys.
             $script:KeyRepo = Join-Path $Root 'repo'
-            New-Item -ItemType Directory -Path (Join-Path $KeyRepo 'scripts') -Force | Out-Null
-            foreach ($part in 'lapis.sh', 'Dotclaude.psm1', 'lib') { Copy-Item (Join-Path $RepoRoot 'scripts' $part) (Join-Path $KeyRepo 'scripts') -Recurse }
-            $script:KeyScript = (Join-Path $KeyRepo 'scripts/lapis.sh').Replace('\', '/')
+            $script:KeyScript = & $CopyScripts $KeyRepo
             $script:SetNames = {
                 param([string]$Profile, [string[]]$Names)
                 $servers = [ordered]@{}
@@ -570,5 +611,208 @@ if (`$value -match 'unwritable') { Write-Host `$value; [Console]::Error.WriteLin
             (& $RunKeys).Code | Should -Be 0
             & $GetKey 'one.key' | Should -BeExactly 'made-up-key second'
         }
+    }
+}
+
+Describe 'scripts/lapis.sh on the device' {
+    BeforeAll {
+        # Plays GitHub's downloads. The first part of a path is the folder of a test, which says how to answer.
+        $script:Web = Join-Path $TestDrive (& $NewId)
+        Write-TestFile (Join-Path $Web 'server.cjs') @'
+const fs = require('fs');
+const path = require('path');
+const [root, portFile] = process.argv.slice(2);
+require('http').createServer((req, res) => {
+  const [, id, ...rest] = req.url.split('/');
+  const file = path.join(root, id, 'web', ...rest);
+  if (!fs.existsSync(file)) { res.writeHead(404); res.end('Not Found'); return; }
+  const body = fs.readFileSync(file);
+  res.writeHead(200, { 'content-length': body.length });
+  if (!fs.existsSync(path.join(root, id, 'cut'))) { res.end(body); return; }
+  res.write(body.subarray(0, body.length >> 1), () => setTimeout(() => res.destroy(), 100));
+}).listen(0, '127.0.0.1', function () {
+  fs.writeFileSync(portFile + '.new', String(this.address().port));
+  fs.renameSync(portFile + '.new', portFile);
+});
+'@
+        $portFile = Join-Path $Web 'port'
+        $start = @{ FilePath = 'node'; ArgumentList = @('server.cjs', '..', 'port'); WorkingDirectory = $Web; PassThru = $true }
+        if ($IsWindows) { $start.WindowStyle = 'Hidden' }
+        $script:Server = Start-Process @start
+        while (-not (Test-Path $portFile)) {
+            if ($Server.HasExited) { throw 'The stand-in for GitHub did not start.' }
+            Start-Sleep -Milliseconds 50
+        }
+        $script:Port = [IO.File]::ReadAllText($portFile)
+        $script:Archive = 'kraken-cli-aarch64-unknown-linux-gnu'
+    }
+
+    AfterAll { if ($Server -and -not $Server.HasExited) { $Server.Kill(); $Server.WaitForExit() } }
+
+    BeforeEach {
+        $script:Id = & $NewId
+        $script:Root = Join-Path $TestDrive $Id
+        $script:Device = Join-Path $Root 'device'
+        $script:Bin = Join-Path $Root 'bin'
+        $script:Programs = Join-Path $Device '.local/bin'
+        $unix = { param($p) $p.Replace('\', '/') }
+        $script:Commit = {
+            param([string]$Repo, [string]$Message)
+            & git -C $Repo -c core.autocrlf=false add -A
+            & git -C $Repo -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m $Message
+            & git -C $Repo rev-parse HEAD
+        }
+
+        # The real curl with the address of the stand-in.
+        Write-TestFile (Join-Path $Bin 'curl') @"
+#!/usr/bin/env bash
+printf '%s\n' "`$*" >>'$(& $unix $Root)/downloads'
+port=$Port; [ ! -e '$(& $unix $Root)/offline' ] || port=1
+PATH=`${PATH#*:} exec curl "`${@/#https:\/\/github.com/http://127.0.0.1:`$port/$Id}"
+"@
+        Write-TestFile (Join-Path $Bin 'npm') @"
+#!/usr/bin/env bash
+printf '%s\n' "`$*" >>'$(& $unix $Root)/npm-calls'
+mkdir node_modules
+[ ! -e '$(& $unix $Root)/npm-fails' ] || { echo 'npm broke' >&2; exit 1; }
+echo ok >node_modules/package
+"@
+
+        $script:SetKraken = {
+            param([string]$Path, [string]$Says)
+            Write-TestFile $Path "#!/usr/bin/env bash`n$Says`n"
+            if (-not $IsWindows) { & chmod +x $Path }
+        }
+        # Puts a release on the stand-in and returns its checksum.
+        $script:Release = {
+            param([string]$Says)
+            & $SetKraken (Join-Path $Root "release/$Archive/kraken") $Says
+            $folder = Join-Path $Root 'web/krakenfx/kraken-cli/releases/download/v0.4.1'
+            New-Item -ItemType Directory -Path $folder -Force | Out-Null
+            Push-Location (Join-Path $Root 'release')
+            try { & tar -czf archive.tar.gz $Archive } finally { Pop-Location }
+            Move-Item (Join-Path $Root 'release/archive.tar.gz') (Join-Path $folder "$Archive.tar.gz") -Force
+            (Get-FileHash (Join-Path $folder "$Archive.tar.gz")).Hash.ToLowerInvariant()
+        }
+
+        $script:Origin = Join-Path $Root 'namecheck'
+        & git init -q -b main $Origin
+        $script:SaveNamecheck = {
+            param([string]$Version, [string]$Start = '')
+            Write-TestFile (Join-Path $Origin 'src/cli.ts') "${Start}import { readFileSync } from 'node:fs';`nreadFileSync(new URL('../node_modules/package', import.meta.url));`nconsole.log('$Version', ...process.argv.slice(2));`n"
+            & $Commit $Origin $Version
+        }
+        $script:Namecheck = & $SaveNamecheck one
+
+        $source = Join-Path $Root 'dotclaude'
+        & git init -q -b main $source
+        Write-TestFile (Join-Path $source 'scripts/dotclaude.ps1') "Add-Content -LiteralPath '$Root/applied' -Value `"`$args`"`n"
+        & $Commit $source first | Out-Null
+        & git clone -q $source (Join-Path $Device 'projects/dotclaude') 2>&1 | Out-Null
+        foreach ($file in '.claude/rules/house/rules.md', '.claude/dotclaude-local/config.json', '.claude/hooks/guard-check.sh') { Write-TestFile (Join-Path $Device $file) '' }
+        Write-TestFile (Join-Path $Device '.gitconfig') "[core]`n`tautocrlf = false`n[url `"file:///$((& $unix $Origin).TrimStart('/'))`"]`n`tinsteadOf = https://github.com/jpol34/namecheck.git`n"
+
+        $script:Text = [IO.File]::ReadAllText((Join-Path $RepoRoot 'scripts/lapis.sh'))
+        $script:Pin = [regex]::Match($Text, '(?m)^kraken_sha256=([0-9a-f]{64})$').Groups[1].Value
+        # The device half only, because the folder that tells the two machines apart is not here.
+        $script:Run = {
+            param([string]$Checksum)
+            $half = $Text.Replace("`nmain `"`$@`" </dev/null", "`nupdate_device `"`$@`" </dev/null")
+            $half | Should -Not -BeExactly $Text
+            if ($Checksum) { $Pin | Should -Not -BeNullOrEmpty; $half = $half.Replace($Pin, $Checksum) }
+            Write-TestFile (Join-Path $Root 'half.sh') $half
+            Invoke-Bash @((& $unix (Join-Path $Root 'half.sh'))) $Device $Bin
+        }
+        $script:Call = { param([string]$Program, [string[]]$Rest) (Invoke-Bash (@('-c', '"$HOME/.local/bin/$0" "$@"', $Program) + $Rest) $Device).Out }
+        $script:AssertTidy = {
+            Get-ChildItem $Programs -Force | Where-Object Name -notin 'kraken', 'namecheck' | Should -BeNullOrEmpty
+            Get-ChildItem (Join-Path $Device '.local/share/namecheck') -Force -ErrorAction Ignore | Where-Object Name -notmatch '^[0-9a-f]{40}$' | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'installs Kraken and namecheck, and leaves them alone when they are there' {
+        $sum = & $Release 'echo "kraken 0.4.1"'
+        $r = & $Run $sum
+        $r.Code | Should -Be 0 -Because $r.Out
+        & $Call kraken '--version' | Should -Be 'kraken 0.4.1'
+        & $Call namecheck 'check', 'two words' | Should -Be 'one check two words'
+        Get-Content (Join-Path $Root 'npm-calls') | Should -BeLike 'ci *--omit=dev*--ignore-scripts*'
+        & $AssertTidy
+        $state = { Get-ChildItem $Programs -Force | ForEach-Object { $_.Name; $_.LastWriteTimeUtc.Ticks }; Get-Content (Join-Path $Root 'downloads'), (Join-Path $Root 'npm-calls') }
+        $before = & $state
+        $r = & $Run $sum
+        $r.Code | Should -Be 0 -Because $r.Out
+        & $state | Should -Be $before
+        @(Get-Content (Join-Path $Root 'applied')).Count | Should -Be 2
+    }
+
+    It 'removes what a killed run left a day ago, and nothing of a run that may still be going' {
+        $folders = $Programs, (Join-Path $Device '.local/share/namecheck')
+        foreach ($folder in $folders) {
+            foreach ($name in '.new.before', '.new.now') { Write-TestFile (Join-Path $folder "$name/archive") 'x' }
+            (Get-Item (Join-Path $folder '.new.before') -Force).LastWriteTime = (Get-Date).AddDays(-2)
+        }
+        $r = & $Run (& $Release 'echo "kraken 0.4.1"')
+        $r.Code | Should -Be 0 -Because $r.Out
+        foreach ($folder in $folders) { (Get-ChildItem $folder -Force -Filter '.new.*').Name | Should -Be '.new.now' }
+    }
+
+    It 'replaces another version of either program' {
+        & $SetKraken (Join-Path $Programs 'kraken') 'echo "kraken 0.4.0"'
+        $sum = & $Release 'echo "kraken 0.4.1"'
+        (& $Run $sum).Code | Should -Be 0
+        & $Call kraken '--version' | Should -Be 'kraken 0.4.1'
+
+        $next = & $SaveNamecheck two
+        $r = & $Run $sum
+        $r.Code | Should -Be 0 -Because $r.Out
+        & $Call namecheck | Should -Be 'two'
+        (Get-ChildItem (Join-Path $Device '.local/share/namecheck') -Force).Name | Should -Be $next
+        & $AssertTidy
+    }
+
+    It 'keeps the older Kraken, goes on and ends with an error when <Name>' -ForEach @(
+        @{ Name = 'the checksum differs'; Break = { $script:Sum = '' }; Why = 'checksum' }
+        @{ Name = 'the download is cut off'; Break = { Write-TestFile (Join-Path $Root 'cut') '' }; Why = 'download' }
+        @{ Name = 'there is no network'; Break = { Write-TestFile (Join-Path $Root 'offline') '' }; Why = 'download' }
+        @{ Name = 'the release is gone'; Break = { Remove-Item (Join-Path $Root 'web') -Recurse }; Why = 'download' }
+        @{ Name = 'the new program does not run'; Break = { $script:Sum = & $Release 'exit 1' }; Why = 'does not run' }
+    ) {
+        & $SetKraken (Join-Path $Programs 'kraken') 'echo "kraken 0.4.0"'
+        $script:Sum = & $Release 'echo "kraken 0.4.1"'
+        & $Break
+        $r = & $Run $Sum
+        $r.Code | Should -Not -Be 0
+        $r.Out | Should -Match "Kraken.*$Why"
+        $r.Out | Should -Match 'not up to date.*: Kraken(\n|$)'
+        & $Call kraken '--version' | Should -Be 'kraken 0.4.0'
+        & $Call namecheck | Should -Be 'one'
+        Join-Path $Root 'applied' | Should -Exist
+        & $AssertTidy
+    }
+
+    It 'installs no Kraken at all when the checksum differs and there is none yet' {
+        & $Release 'echo "kraken 0.4.1"' | Out-Null
+        (& $Run).Code | Should -Not -Be 0
+        Join-Path $Programs 'kraken' | Should -Not -Exist
+        & $AssertTidy
+    }
+
+    It 'keeps the older namecheck, goes on and ends with an error when <Name>' -ForEach @(
+        @{ Name = 'its repository cannot be reached'; Break = { Rename-Item $Origin 'gone' } }
+        @{ Name = 'its packages cannot be installed'; Break = { & $SaveNamecheck two; Write-TestFile (Join-Path $Root 'npm-fails') '' } }
+        @{ Name = 'the new version does not run'; Break = { & $SaveNamecheck two "throw new Error('broken');`n" } }
+    ) {
+        $sum = & $Release 'echo "kraken 0.4.1"'
+        (& $Run $sum).Code | Should -Be 0
+        Remove-Item (Join-Path $Programs 'kraken'), (Join-Path $Root 'applied')
+        & $Break | Out-Null
+        $r = & $Run $sum
+        $r.Code | Should -Not -Be 0
+        $r.Out | Should -Match 'not up to date.*: namecheck(\n|$)'
+        & $Call namecheck | Should -Be 'one'
+        & $Call kraken '--version' | Should -Be 'kraken 0.4.1'
+        Join-Path $Root 'applied' | Should -Exist
+        & $AssertTidy
     }
 }

@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Brings the Lapis to the current state of this repo's main branch on GitHub: the first run installs, later ones update.
 # On the PC it copies the House Rules, the Workshop plugin and the keys of its servers to the device and then runs itself
-# there. On the device it does the rest.
+# there. On the device it does the rest, with two programs that are not in Nix: Kraken's and namecheck.
 # Arguments go to `dotclaude.ps1 apply`.
 set -euo pipefail
+
+# The checksum is that of kraken-cli-aarch64-unknown-linux-gnu.tar.gz in the release.
+kraken_version=0.4.1
+kraken_sha256=4962f74fe65625397044b105f467fbbd67dc63954c6b0b7268b405e53f49c55f
 
 # Sends the rules as a session reads them. The comment under each rule quotes private chats and stays on the PC, as the
 # list's own pre-push hook demands.
@@ -83,8 +87,49 @@ send_keys() {
   done <<<"$names"
 }
 
+# Both installs put the new program in place with one rename, after it has answered, so the older one works until then
+# and stays when something fails. They run inside a condition, where `set -e` does nothing.
+# A run that was killed leaves its folder behind. One of today may belong to a run that is still going.
+remove_old_work() { find "$1" -mindepth 1 -maxdepth 1 -name '.new.*' -mmin +1440 -exec rm -rf {} +; }
+
+install_kraken() (
+  bin="$HOME/.local/bin" name=kraken-cli-aarch64-unknown-linux-gnu
+  mkdir -p "$bin" && remove_old_work "$bin"
+  [ "$("$bin/kraken" --version 2>/dev/null)" != "kraken $kraken_version" ] || exit 0
+  work=$(mktemp -d "$bin/.new.XXXXXX") || exit 1
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL --connect-timeout 20 --speed-limit 1000 --speed-time 60 -o "$work/archive" \
+    "https://github.com/krakenfx/kraken-cli/releases/download/v$kraken_version/$name.tar.gz" ||
+    { echo 'Kraken: the download failed.' >&2; exit 1; }
+  sha256sum <"$work/archive" | grep -q "^$kraken_sha256 " ||
+    { echo 'Kraken: the checksum of the download differs from the one in lapis.sh.' >&2; exit 1; }
+  tar -xzf "$work/archive" -C "$work" "$name/kraken" && [ "$("$work/$name/kraken" --version)" = "kraken $kraken_version" ] ||
+    { echo "Kraken: the downloaded program does not run as version $kraken_version." >&2; exit 1; }
+  mv -f "$work/$name/kraken" "$bin/kraken"
+)
+
+# Keeps namecheck at the main branch of its repository, as on the PC.
+install_namecheck() (
+  bin="$HOME/.local/bin" all="$HOME/.local/share/namecheck" url=https://github.com/jpol34/namecheck.git
+  mkdir -p "$bin" "$all" && remove_old_work "$all"
+  commit=$(git ls-remote "$url" refs/heads/main) && commit=${commit%%[[:space:]]*} && [ -n "$commit" ] ||
+    { echo 'namecheck: its repository could not be read.' >&2; exit 1; }
+  ! { grep -qsF "/$commit/" "$bin/namecheck" && "$bin/namecheck" --version >/dev/null 2>&1; } || exit 0
+  work=$(mktemp -d "$all/.new.XXXXXX") || exit 1
+  trap 'rm -rf "$work"' EXIT
+  git clone -q --depth 1 -b main "$url" "$work/repo" && commit=$(git -C "$work/repo" rev-parse HEAD) &&
+    (cd "$work/repo" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null) &&
+    node "$work/repo/src/cli.ts" --version >/dev/null ||
+    { echo 'namecheck: the new version could not be installed.' >&2; exit 1; }
+  printf '#!/usr/bin/env bash\nexec node "$HOME/.local/share/namecheck/%s/src/cli.ts" "$@"\n' "$commit" >"$work/start" &&
+    chmod +x "$work/start" && rm -rf "${all:?}/$commit" && mv "$work/repo" "$all/$commit" && mv -f "$work/start" "$bin/namecheck" || exit 1
+  for old in "$all"/*/; do
+    [ "$old" = "$all/$commit/" ] || rm -rf "$old"
+  done
+)
+
 update_device() {
-  local repo="$HOME/projects/dotclaude" cli broken
+  local repo="$HOME/projects/dotclaude" cli broken failed=()
   cli="$repo/scripts/dotclaude.ps1"
   [ -f "$HOME/.claude/rules/house/rules.md" ] || { echo 'The House Rules list is missing. Run this script on the PC once.' >&2; return 1; }
   # Two hooks need pwsh as well, so it belongs in the profile.
@@ -92,12 +137,16 @@ update_device() {
   [ -d "$repo" ] || gh repo clone jpol34/dotclaude "$repo"
   [ "$(git -C "$repo" branch --show-current)" = main ] || { echo "$repo is not on main." >&2; return 1; }
   git -C "$repo" pull -q --ff-only
+  install_kraken || failed+=(Kraken)
+  install_namecheck || failed+=(namecheck)
   [ -f "$HOME/.claude/dotclaude-local/config.json" ] || pwsh -NoProfile -File "$cli" init -Profile lapis
-  pwsh -NoProfile -File "$cli" apply "$@"
+  # Its backups can hold the key of a server, so only this user may read them.
+  (umask 077 && pwsh -NoProfile -File "$cli" apply "$@")
 
   broken=$(bash "$HOME/.claude/hooks/guard-check.sh")
   [ -z "$broken" ] || { echo "$broken" >&2; return 1; }
   echo 'Every guard refuses what it must.'
+  [ ${#failed[@]} = 0 ] || { echo "Not installed or not up to date, for the reason above: ${failed[*]}" >&2; return 1; }
 }
 
 main() {
